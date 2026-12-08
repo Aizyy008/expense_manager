@@ -281,7 +281,7 @@ export function Modal({
   title: string;
   children: ReactNode;
   footer?: ReactNode;
-  size?: 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg';
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -316,10 +316,10 @@ export function Modal({
         tabIndex={-1}
         className={cn(
           'relative flex max-h-[92dvh] w-full flex-col rounded-t-card bg-card shadow-xl outline-none sm:rounded-card',
-          size === 'lg' ? 'sm:max-w-2xl' : 'sm:max-w-md',
+          size === 'lg' ? 'sm:max-w-3xl' : size === 'sm' ? 'sm:max-w-md' : 'sm:max-w-xl',
         )}
       >
-        <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
+        <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3 sm:px-6">
           <h2 id={titleId} className="text-base font-semibold">
             {title}
           </h2>
@@ -327,8 +327,8 @@ export function Modal({
             <X className="h-5 w-5" aria-hidden />
           </Button>
         </div>
-        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="flex flex-col-reverse gap-2 border-t border-line px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end sm:pb-3">{footer}</div>}
+        <div className="flex-1 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5">{children}</div>
+        {footer && <div className="flex flex-col-reverse gap-2 border-t border-line px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end sm:px-6 sm:pb-3">{footer}</div>}
       </div>
     </div>,
     document.body,
@@ -359,6 +359,7 @@ export function ConfirmDialog({
       open={open}
       onClose={onClose}
       title={title}
+      size="sm"
       footer={
         <>
           <Button variant="outline" onClick={onClose}>

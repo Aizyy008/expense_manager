@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { inviteSchema, type Member } from '@grantly/shared';
 import { ShareLink, type EmailOutcome } from '@/features/ShareLink';
-import { Avatar, Badge, Button, Card, ConfirmDialog, ErrorState, Field, Input, LoadingBlock, Modal, PageHeader, Select } from '@/components/ui';
+import { Avatar, Badge, Button, Card, ConfirmDialog, ErrorState, Field, Input, LoadingBlock, Modal, PageHeader, Select, cn } from '@/components/ui';
 import { useRoles, useTeam } from '@/hooks/queries';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -141,19 +141,22 @@ export function TeamPage() {
                       </p>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                  <div className={editable ? 'grid grid-cols-2 items-center gap-2 sm:flex sm:shrink-0 sm:flex-nowrap sm:justify-end' : 'flex items-center pl-[52px] sm:pl-0'}>
                     {editable && !m.invitationPending ? (
-                      <Select
-                        aria-label={`Role for ${m.name}`}
-                        value={m.role.id}
-                        onChange={(e) => update.mutate({ id: m.id, body: { roleId: e.target.value } })}
-                        className="h-10 w-auto min-w-40"
-                      >
-                        {(roles.data ?? []).filter((r) => !r.isSystem).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-                      </Select>
+                      <div className="col-span-2 sm:w-44">
+                        <Select
+                          aria-label={`Role for ${m.name}`}
+                          value={m.role.id}
+                          onChange={(e) => update.mutate({ id: m.id, body: { roleId: e.target.value } })}
+                          className="h-10"
+                        >
+                          {(roles.data ?? []).filter((r) => !r.isSystem).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                        </Select>
+                      </div>
                     ) : (
-                      <span title={editable && m.invitationPending ? 'You can change the role after they accept the invitation' : undefined}>
+                      <span className={cn(editable && 'col-span-2 sm:col-span-1')} title={editable && m.invitationPending ? 'You can change the role after they accept the invitation' : undefined}>
                         <Badge tone={m.role.isSystem ? 'accent' : 'neutral'}>{m.role.name}</Badge>
+                        {editable && m.invitationPending && <span className="ml-2 text-xs text-subtle sm:hidden">Role can be changed after they accept</span>}
                       </span>
                     )}
                     {editable && m.isActive && (
