@@ -1,7 +1,7 @@
 import type { Totals } from '@grantly/shared';
 import { formatMoney } from '@/lib/format';
 import { Card, ProgressBar, Skeleton, cn } from '@/components/ui';
-import { MarketEquivalent } from './MarketRate';
+import { MarketEquivalent, useMarketRate } from './MarketRate';
 
 export function BalanceCard({
   totals,
@@ -29,6 +29,11 @@ export function BalanceCard({
       </Card>
     );
   }
+  return <Loaded totals={totals} currency={currency} localCurrency={localCurrency} label={label} />;
+}
+
+function Loaded({ totals, currency, localCurrency, label }: { totals: Totals; currency: string; localCurrency?: string | null; label: string }) {
+  const market = useMarketRate(currency, localCurrency);
   const negative = Number(totals.remaining) < 0;
   return (
     <Card className="p-5 sm:p-6">
@@ -48,6 +53,7 @@ export function BalanceCard({
           <span className="text-muted">Budget used</span>
           <span className="num font-medium text-ink">
             {totals.utilization}% of {formatMoney(totals.approved, currency)}
+            {market.rate && localCurrency && <span className="font-normal text-muted"> · ≈ {formatMoney(Number(totals.approved) * market.rate, localCurrency)}</span>}
           </span>
         </div>
         <ProgressBar value={totals.utilization} />
