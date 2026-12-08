@@ -9,6 +9,7 @@ import { App } from './App';
 import { ApiError } from './lib/api';
 import { AuthProvider } from './lib/auth';
 import { GrantScopeProvider } from './lib/grant-scope';
+import { startUpdates } from './lib/pwa';
 import { initTheme, useTheme } from './lib/theme';
 
 initTheme();
@@ -43,3 +44,5 @@ createRoot(document.getElementById('root')!).render(
     </QueryClientProvider>
   </StrictMode>,
 );
+
+startUpdates();

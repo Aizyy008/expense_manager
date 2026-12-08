@@ -69,6 +69,11 @@ export async function setupContext(): Promise<TestContext> {
     WEB_APP_URL: 'http://localhost:5173',
     LOG_LEVEL: 'error',
     RATES_URL: `http://127.0.0.1:${(ratesServer.address() as AddressInfo).port}/latest`,
+    SMTP_HOST: 'smtp.example.com',
+    SMTP_PORT: 465,
+    EMAIL_FROM: 'Grantly <test@example.com>',
+    EMAIL_MONTHLY_LIMIT: 1000,
+    EMAIL_DAILY_LIMIT: 100,
     REPORT_DIR: mkdtempSync(path.join(tmpdir(), 'grantly-test-reports-')),
   };
   const app = await buildApp({
@@ -76,6 +81,7 @@ export async function setupContext(): Promise<TestContext> {
     db: handle.db,
     storage,
     supabase: null,
+    mailTransport: { sendMail: async (m) => (sentEmails.push({ to: m.to, subject: m.subject, text: m.text }), { messageId: randomUUID() }) },
     verifyToken: async (token) => {
       if (!/^[0-9a-f-]{36}$/.test(token)) throw Object.assign(new Error('bad'), { statusCode: 401 });
       return { sub: token };
@@ -139,6 +145,8 @@ export function form(fields: Record<string, string>, files: { name: string; body
 export function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
+
+export const sentEmails: { to: string; subject: string; text: string }[] = [];
 
 async function startRatesServer(): Promise<Server> {
   const server = createServer((req, res) => {

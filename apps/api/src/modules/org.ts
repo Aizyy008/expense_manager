@@ -1,6 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { orgSettingsUpdateSchema, profileUpdateSchema, type Me, type OrgSettings } from '@grantly/shared';
+import { emailPreferenceSchema, orgSettingsUpdateSchema, profileUpdateSchema, type Me, type OrgSettings } from '@grantly/shared';
 import { withOrg, type Executor } from '../db/client';
 import { currencies, organizations, users } from '../db/schema';
 import { requirePermission } from '../lib/access';
@@ -29,7 +29,10 @@ export default async function orgRoutes(app: FastifyInstance) {
   const { db } = app.deps;
 
   app.get('/me', async (req): Promise<Me> => {
-    const organization = await withOrg(db, req.auth.organizationId, (tx) => loadOrg(tx, req.auth.organizationId));
+    const [organization, pref] = await withOrg(db, req.auth.organizationId, async (tx) => [
+      await loadOrg(tx, req.auth.organizationId),
+      (await tx.execute<{ email_notifications: boolean }>(sql`select email_notifications from app.users where id = ${req.auth.userId}`))[0],
+    ] as const);
     return {
       id: req.auth.userId,
       name: req.auth.name,
@@ -37,7 +40,16 @@ export default async function orgRoutes(app: FastifyInstance) {
       role: req.auth.role,
       permissions: req.auth.permissions,
       organization,
+      emailNotifications: pref?.email_notifications ?? true,
     };
+  });
+
+  app.put('/me/email-preferences', async (req) => {
+    const input = emailPreferenceSchema.parse(req.body);
+    await withOrg(db, req.auth.organizationId, (tx) =>
+      tx.execute(sql`update app.users set email_notifications = ${input.emailNotifications} where id = ${req.auth.userId}`),
+    );
+    return { emailNotifications: input.emailNotifications };
   });
 
   app.patch('/me', async (req) => {

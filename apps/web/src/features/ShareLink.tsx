@@ -2,7 +2,12 @@ import { Check, Copy, Mail, MessageCircle } from 'lucide-react';
 import { useState } from 'react';
 import { Alert, Button } from '@/components/ui';
 
-export function ShareLink({ link, email, name, kind }: { link: string; email: string; name: string; kind: 'invite' | 'reset' }) {
+export interface EmailOutcome {
+  status: 'sent' | 'failed' | 'skipped';
+  reason?: string;
+}
+
+export function ShareLink({ link, email, name, kind, emailed }: { link: string; email: string; name: string; kind: 'invite' | 'reset'; emailed?: EmailOutcome }) {
   const [copied, setCopied] = useState(false);
   const text =
     kind === 'invite'
@@ -15,9 +20,15 @@ export function ShareLink({ link, email, name, kind }: { link: string; email: st
   };
   return (
     <div className="flex flex-col gap-3">
-      <Alert tone="accent" title="Share this private link">
-        It works once and expires in 24 hours. Send it only to {name}.
-      </Alert>
+      {emailed?.status === 'sent' ? (
+        <Alert tone="accent" title={`Email sent to ${email}`}>
+          {name} can open the link in that email. If it does not arrive, share the link below instead. It works once and expires in 24 hours.
+        </Alert>
+      ) : (
+        <Alert tone="warn" title={emailed?.status === 'failed' ? 'The email could not be sent' : 'Share this private link'}>
+          {emailed?.status === 'failed' ? `Please send this link to ${name} yourself.` : `Send it only to ${name}.`} It works once and expires in 24 hours.
+        </Alert>
+      )}
       <div className="rounded-control border border-line bg-page p-3 font-mono text-xs break-all text-ink select-all">{link}</div>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <Button variant="outline" onClick={() => void copy()} icon={copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}>

@@ -6,20 +6,32 @@ import { CategoryBreakdown } from '@/features/CategoryBreakdown';
 import { DueReminders } from '@/features/DueReminders';
 import { PendingUploads } from '@/features/PendingUploads';
 import { TransactionList } from '@/features/TransactionList';
-import { Alert, ButtonLink, Card, CardHeader, EmptyState, ErrorState, LoadingBlock, Money, PageHeader } from '@/components/ui';
+import { Alert, ButtonLink, Card, CardHeader, EmptyState, ErrorState, LoadingBlock, Money, PageHeader, cn } from '@/components/ui';
 import { useGrants, useSummary } from '@/hooks/queries';
 import { useAuth } from '@/lib/auth';
 import { formatDate, formatMoney } from '@/lib/format';
 import { useGrantScope } from '@/lib/grant-scope';
 
-function QuickAction({ to, icon, label }: { to: string; icon: ReactNode; label: string }) {
+interface Action {
+  to: string;
+  icon: ReactNode;
+  label: string;
+  short: string;
+  mobile: boolean;
+}
+
+function QuickAction({ to, icon, label, short, mobile }: Action) {
   return (
     <Link
       to={to}
-      className="flex min-h-[88px] flex-col items-center justify-center gap-2 rounded-card border border-line bg-card p-3 text-center text-sm font-medium text-ink transition-colors hover:border-accent/40 hover:bg-accent-soft/40"
+      className={cn(
+        'items-center gap-3 rounded-card border border-line bg-card px-4 py-3 text-sm font-medium text-ink transition-colors hover:border-accent/40 hover:bg-accent-soft/40 sm:min-h-[88px] sm:flex-col sm:justify-center sm:gap-2 sm:p-3 sm:text-center',
+        mobile ? 'flex' : 'hidden sm:flex',
+      )}
     >
-      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-accent-soft text-accent">{icon}</span>
-      <span className="leading-tight">{label}</span>
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent sm:h-10 sm:w-10">{icon}</span>
+      <span className="min-w-0 truncate leading-tight sm:hidden">{short}</span>
+      <span className="hidden leading-tight sm:inline">{label}</span>
     </Link>
   );
 }
@@ -43,12 +55,13 @@ export function DashboardPage() {
   const q = grantId ? `?grantId=${grantId}` : '';
   const localCurrency = selected?.spendingCurrency ?? commonSpendingCurrency(grants.data ?? [], s?.scope.currency ?? null);
   const actions = [
-    can('expense.create') && { to: `/expenses/new${q}`, icon: <Plus className="h-5 w-5" aria-hidden />, label: 'Add expense' },
-    can('funding.create') && { to: `/funding/new${q}`, icon: <ArrowDownLeft className="h-5 w-5" aria-hidden />, label: 'Add received funds' },
-    can('transfer.create') && { to: `/transfers/new${q}`, icon: <Send className="h-5 w-5" aria-hidden />, label: 'Record transfer' },
-    { to: '/grants', icon: <Wallet className="h-5 w-5" aria-hidden />, label: 'View grants' },
-    can('report.export') && { to: `/reports${q}`, icon: <FileBarChart className="h-5 w-5" aria-hidden />, label: 'Export report' },
-  ].filter(Boolean) as { to: string; icon: ReactNode; label: string }[];
+    can('expense.create') && { to: `/expenses/new${q}`, icon: <Plus className="h-5 w-5" aria-hidden />, label: 'Add expense', short: 'Expense', mobile: false },
+    can('funding.create') && { to: `/funding/new${q}`, icon: <ArrowDownLeft className="h-5 w-5" aria-hidden />, label: 'Add received funds', short: 'Add funds', mobile: true },
+    can('transfer.create') && { to: `/transfers/new${q}`, icon: <Send className="h-5 w-5" aria-hidden />, label: 'Record transfer', short: 'Transfer', mobile: true },
+    { to: '/grants', icon: <Wallet className="h-5 w-5" aria-hidden />, label: 'View grants', short: 'Grants', mobile: false },
+    can('report.export') && { to: `/reports${q}`, icon: <FileBarChart className="h-5 w-5" aria-hidden />, label: 'Export report', short: 'Reports', mobile: false },
+  ].filter(Boolean) as Action[];
+  const mobileActions = actions.filter((a) => a.mobile).length;
 
   if (grants.data && grants.data.length === 0) {
     return (
@@ -90,7 +103,7 @@ export function DashboardPage() {
                 Choose a single grant above to see its full breakdown.
               </Alert>
             )}
-            <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
+            <div className={cn('grid grid-cols-2 gap-3 sm:grid-cols-5', !mobileActions && 'hidden sm:grid')}>
               {actions.map((a) => (
                 <QuickAction key={a.label} {...a} />
               ))}

@@ -173,6 +173,7 @@ export const memberUpdateSchema = z
   })
   .partial();
 
+export const emailPreferenceSchema = z.object({ emailNotifications: z.boolean() });
 export const profileUpdateSchema = z.object({ name: trimmed(120).min(2, 'Please enter a name') });
 
 const optionalUuidQuery = z

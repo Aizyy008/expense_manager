@@ -15,7 +15,7 @@ import type { AuthContext } from '../lib/context';
 import { diff, logActivity } from '../lib/activity';
 import { assertActiveCurrency } from '../lib/currency';
 import { badRequest, notFound } from '../lib/errors';
-import { nextOccurrence, syncReminders } from '../lib/recurring';
+import { longDate, nextOccurrence, syncReminders } from '../lib/recurring';
 import { fixed } from '../lib/decimal';
 
 const idParam = (params: unknown) => uuidSchema.parse((params as { id: string }).id);
@@ -175,7 +175,7 @@ export default async function recurringRoutes(app: FastifyInstance) {
         entityType: 'recurring',
         entityId: id,
         grantId: grant.id,
-        summary: `${req.auth.name} skipped ${row.title} due on ${row.nextDueOn}; next reminder on ${next}`,
+        summary: `${req.auth.name} skipped ${row.title} due on ${longDate(row.nextDueOn)}; next reminder on ${longDate(next)}`,
         before: { nextDueOn: row.nextDueOn },
         after: { nextDueOn: next },
       });

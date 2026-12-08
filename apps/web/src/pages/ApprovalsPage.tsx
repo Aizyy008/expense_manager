@@ -37,7 +37,7 @@ export function ApprovalsPage() {
               <li key={p.id} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:px-5">
                 <Link to={`/expenses/${p.id}`} className="min-w-0 flex-1 rounded-control hover:opacity-80">
                   <p className="flex min-w-0 items-center gap-2">
-                    <span className="truncate font-medium">{p.title}</span>
+                    <span className="line-clamp-2 font-medium break-words sm:line-clamp-1">{p.title}</span>
                     {p.receiptCount === 0 ? (
                       <Badge tone="warn"><Receipt className="h-3 w-3" aria-hidden /> No receipt</Badge>
                     ) : (

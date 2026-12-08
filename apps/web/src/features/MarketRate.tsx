@@ -1,10 +1,14 @@
 import { TrendingUp } from 'lucide-react';
 import { useLiveRates } from '@/hooks/queries';
-import { formatDateTime, formatMoney } from '@/lib/format';
+import { formatDateTime } from '@/lib/format';
 import { cn } from '@/components/ui';
 
 export function formatRate(rate: number): string {
   return rate.toLocaleString(undefined, { maximumFractionDigits: rate >= 100 ? 2 : 4 });
+}
+
+export function formatApprox(value: number, currency: string): string {
+  return `${currency} ${Math.round(value).toLocaleString('en-US')}`;
 }
 
 export function useMarketRate(from: string | null | undefined, to: string | null | undefined) {
@@ -42,17 +46,17 @@ export function MarketEquivalent({
   return (
     <div className={cn('flex items-start gap-2 text-sm', className)}>
       <TrendingUp className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden />
-      <p className="min-w-0 text-muted">
+      <p className="min-w-0 text-muted" title={updatedAt ? `Market rate, updated ${formatDateTime(updatedAt)}` : undefined}>
         {converted !== null && value !== 0 && (
           <>
-            <span className="num font-semibold text-ink">≈ {formatMoney(converted, to)}</span>
+            <span className="num font-semibold text-ink">≈ {formatApprox(converted, to)}</span>
             <span aria-hidden> · </span>
           </>
         )}
         <span className="num">
           1 {from} = {formatRate(rate)} {to}
         </span>
-        {!compact && updatedAt && <span> · market rate, updated {formatDateTime(updatedAt)}</span>}
+        {!compact && updatedAt && <span className="hidden sm:inline"> · market rate, updated {formatDateTime(updatedAt)}</span>}
       </p>
     </div>
   );

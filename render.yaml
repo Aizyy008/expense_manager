@@ -30,3 +30,7 @@ services:
         sync: false
       - key: WEB_APP_URL
         sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false

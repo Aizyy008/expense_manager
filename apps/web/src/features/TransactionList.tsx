@@ -33,7 +33,7 @@ export function TransactionItem({ t, showGrant = true }: { t: TransactionRow; sh
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-2">
-            <span className={cn('truncate font-medium text-ink', t.deletedAt && 'line-through')}>{t.title}</span>
+            <span className={cn('line-clamp-2 font-medium break-words text-ink sm:line-clamp-1', t.deletedAt && 'line-through')}>{t.title}</span>
             {missing && (
               <span className="hidden shrink-0 sm:inline-flex">
                 <Badge tone="warn">

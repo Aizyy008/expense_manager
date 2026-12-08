@@ -3,7 +3,7 @@ import { KeyRound, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { inviteSchema, type Member } from '@grantly/shared';
-import { ShareLink } from '@/features/ShareLink';
+import { ShareLink, type EmailOutcome } from '@/features/ShareLink';
 import { Avatar, Badge, Button, Card, ConfirmDialog, ErrorState, Field, Input, LoadingBlock, Modal, PageHeader, Select } from '@/components/ui';
 import { useRoles, useTeam } from '@/hooks/queries';
 import { api, ApiError, errorMessage } from '@/lib/api';
@@ -16,13 +16,13 @@ function InviteModal({ onClose }: { onClose: () => void }) {
   const assignable = (roles.data ?? []).filter((r) => !r.isSystem);
   const [v, setV] = useState({ name: '', email: '', roleId: '' });
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [result, setResult] = useState<{ link: string; member: Member } | null>(null);
+  const [result, setResult] = useState<{ link: string; member: Member; emailed?: EmailOutcome } | null>(null);
   const mutation = useMutation({
-    mutationFn: () => api.post<{ member: Member; inviteLink: string }>('/team/invite', v),
+    mutationFn: () => api.post<{ member: Member; inviteLink: string; email?: EmailOutcome }>('/team/invite', v),
     onSuccess: (d) => {
       void qc.invalidateQueries({ queryKey: ['team'] });
       void qc.invalidateQueries({ queryKey: ['roles'] });
-      setResult({ link: d.inviteLink, member: d.member });
+      setResult({ link: d.inviteLink, member: d.member, emailed: d.email });
     },
     onError: (e) => {
       if (e instanceof ApiError && e.fields) setErrors(e.fields);
@@ -40,20 +40,20 @@ function InviteModal({ onClose }: { onClose: () => void }) {
     <Modal
       open
       onClose={onClose}
-      title={result ? 'Invitation ready' : 'Invite a member'}
+      title={result ? (result.emailed?.status === 'sent' ? 'Invitation sent' : 'Invitation ready') : 'Invite a member'}
       footer={
         result ? (
           <Button onClick={onClose}>Done</Button>
         ) : (
           <>
             <Button variant="outline" onClick={onClose}>Cancel</Button>
-            <Button onClick={submit} loading={mutation.isPending}>Create invitation</Button>
+            <Button onClick={submit} loading={mutation.isPending}>Send invitation</Button>
           </>
         )
       }
     >
       {result ? (
-        <ShareLink link={result.link} email={result.member.email} name={result.member.name} kind="invite" />
+        <ShareLink link={result.link} email={result.member.email} name={result.member.name} kind="invite" emailed={result.emailed} />
       ) : (
         <div className="flex flex-col gap-4">
           <Field label="Full name" required error={errors.name}>
@@ -83,7 +83,7 @@ export function TeamPage() {
   const roles = useRoles();
   const [inviting, setInviting] = useState(false);
   const [toggle, setToggle] = useState<Member | null>(null);
-  const [link, setLink] = useState<{ member: Member; link: string } | null>(null);
+  const [link, setLink] = useState<{ member: Member; link: string; emailed?: EmailOutcome } | null>(null);
   const manage = can('team.manage');
   const update = useMutation({
     mutationFn: ({ id, body }: { id: string; body: Record<string, unknown> }) => api.patch<Member>(`/team/${id}`, body),
@@ -96,7 +96,7 @@ export function TeamPage() {
     onError: (e) => toast.error(errorMessage(e)),
   });
   const accessLink = useMutation({
-    mutationFn: (m: Member) => api.post<{ link: string }>(`/team/${m.id}/access-link`).then((r) => ({ member: m, link: r.link })),
+    mutationFn: (m: Member) => api.post<{ link: string; email?: EmailOutcome }>(`/team/${m.id}/access-link`).then((r) => ({ member: m, link: r.link, emailed: r.email })),
     onSuccess: setLink,
     onError: (e) => toast.error(errorMessage(e)),
   });
@@ -127,9 +127,8 @@ export function TeamPage() {
                         {m.id === me?.id && <Badge>You</Badge>}
                         {!m.isActive && <Badge tone="danger">Switched off</Badge>}
                       </p>
-                      <p className="truncate text-sm text-muted">
-                        {m.email} · {m.lastSignInAt ? `last seen ${relativeTime(m.lastSignInAt)}` : 'has not signed in yet'}
-                      </p>
+                      <p className="truncate text-sm text-muted">{m.email}</p>
+                      <p className="text-xs text-subtle">{m.lastSignInAt ? `Last seen ${relativeTime(m.lastSignInAt)}` : 'Has not signed in yet'}</p>
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 sm:justify-end">
@@ -165,7 +164,7 @@ export function TeamPage() {
       {inviting && <InviteModal onClose={() => setInviting(false)} />}
       {link && (
         <Modal open onClose={() => setLink(null)} title={`Password link for ${link.member.name}`} footer={<Button onClick={() => setLink(null)}>Done</Button>}>
-          <ShareLink link={link.link} email={link.member.email} name={link.member.name} kind="reset" />
+          <ShareLink link={link.link} email={link.member.email} name={link.member.name} kind="reset" emailed={link.emailed} />
         </Modal>
       )}
       <ConfirmDialog

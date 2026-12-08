@@ -197,8 +197,8 @@ export function GrantDetailPage() {
           </button>
         }
         title={
-          <span className="flex items-center gap-3">
-            <span className="truncate">{g.name}</span>
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:flex-nowrap">
+            <span className="min-w-0 break-words sm:truncate">{g.name}</span>
             <Badge tone={statusTone(g.status) as 'success'}>{GRANT_STATUS_LABELS[g.status]}</Badge>
           </span>
         }
@@ -206,12 +206,12 @@ export function GrantDetailPage() {
         actions={
           <>
             {scope.grantId !== g.id && (
-              <Button variant="ghost" onClick={() => scope.setGrantId(g.id)}>
+              <Button variant="ghost" size="sm" onClick={() => scope.setGrantId(g.id)}>
                 Focus on this grant
               </Button>
             )}
             {can('grant.update') && (
-              <ButtonLink to={`/grants/${g.id}/edit`} variant="outline" icon={<Pencil className="h-4 w-4" aria-hidden />}>
+              <ButtonLink to={`/grants/${g.id}/edit`} variant="outline" size="sm" icon={<Pencil className="h-4 w-4" aria-hidden />}>
                 Edit
               </ButtonLink>
             )}
@@ -223,7 +223,7 @@ export function GrantDetailPage() {
           <Alert tone="accent" title="This grant is archived">Records stay readable. Change the status to add new records.</Alert>
         </div>
       )}
-      <div className="mb-4 flex flex-wrap gap-2">
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         {can('expense.create') && g.status !== 'archived' && <ButtonLink to={`/expenses/new${q}`} icon={<Plus className="h-4 w-4" aria-hidden />}>Add expense</ButtonLink>}
         {can('funding.create') && g.status !== 'archived' && (
           <ButtonLink to={`/funding/new${q}`} variant="outline" icon={<ArrowDownLeft className="h-4 w-4" aria-hidden />}>

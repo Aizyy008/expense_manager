@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { Avatar, Badge, Button, Card, CardHeader, Field, Input, PageHeader, Segmented } from '@/components/ui';
+import { Avatar, Badge, Button, Card, CardHeader, Field, Input, PageHeader, Segmented, Toggle } from '@/components/ui';
 import { setTheme, useTheme, type ThemeMode } from '@/lib/theme';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -37,6 +37,14 @@ export function ProfilePage() {
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
+  const emailPref = useMutation({
+    mutationFn: (emailNotifications: boolean) => api.put<{ emailNotifications: boolean }>('/me/email-preferences', { emailNotifications }),
+    onSuccess: (d) => {
+      toast.success(d.emailNotifications ? 'Email updates switched on' : 'Email updates switched off');
+      void qc.invalidateQueries({ queryKey: ['me'] });
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
   const submitPw = () => {
     if (pw.password.length < 10 || !/[A-Za-z]/.test(pw.password) || !/\d/.test(pw.password)) return setPwError('Use at least 10 characters with a letter and a number');
     if (pw.password !== pw.confirm) return setPwError('The passwords do not match');
@@ -47,8 +55,8 @@ export function ProfilePage() {
   return (
     <div className="w-full">
       <PageHeader title="Your profile" />
-      <div className="flex flex-col gap-4">
-        <Card className="flex items-center gap-4 p-5">
+      <div className="grid gap-4 lg:grid-cols-2 lg:gap-6 [&>*]:min-w-0">
+        <Card className="flex items-center gap-4 p-5 lg:col-span-2">
           <Avatar name={me.name} className="h-14 w-14 text-lg" />
           <div className="min-w-0">
             <p className="truncate text-lg font-semibold">{me.name}</p>
@@ -75,6 +83,18 @@ export function ProfilePage() {
                 { value: 'light', label: 'Light' },
                 { value: 'dark', label: 'Dark' },
               ]}
+            />
+          </div>
+        </Card>
+        <Card>
+          <CardHeader title="Email updates" subtitle={`Sent to ${me.email}`} />
+          <div className="px-4 pb-3 sm:px-5">
+            <Toggle
+              label="Email me about approvals, budgets and due payments"
+              description="Updates are grouped into one email every few minutes."
+              checked={emailPref.isPending ? Boolean(emailPref.variables) : me.emailNotifications}
+              onChange={(v) => emailPref.mutate(v)}
+              disabled={emailPref.isPending}
             />
           </div>
         </Card>

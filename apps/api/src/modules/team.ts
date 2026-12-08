@@ -1,6 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { inviteSchema, memberUpdateSchema, uuidSchema, type Member } from '@grantly/shared';
+import { renderEmail } from '../lib/mailer';
 import { withOrg, type Executor } from '../db/client';
 import { roles, users } from '../db/schema';
 import { requirePermission } from '../lib/access';
@@ -72,6 +73,11 @@ async function generateLink(
   return { userId: result.data.user.id, link: `${base}/accept-invite?${params.toString()}` };
 }
 
+async function organizationName(app: FastifyInstance, organizationId: string): Promise<string> {
+  const [row] = await withOrg(app.deps.db, organizationId, (tx) => tx.execute<{ name: string }>(sql`select name from app.organizations where id = ${organizationId}`));
+  return row?.name ?? 'your organization';
+}
+
 export default async function teamRoutes(app: FastifyInstance) {
   const { db } = app.deps;
 
@@ -109,8 +115,23 @@ export default async function teamRoutes(app: FastifyInstance) {
       });
       return (await listMembers(app, tx)).find((m) => m.id === userId)!;
     });
+    const orgName = await organizationName(app, req.auth.organizationId);
+    const { html, text } = renderEmail({
+      heading: `You are invited to ${orgName}`,
+      intro: `${req.auth.name} invited you to join ${orgName} on Grantly as ${role.name}. Use the button below to set your password and sign in.`,
+      action: { label: 'Accept invitation', url: link },
+      footer: 'This link works once and expires soon. If you were not expecting this email you can ignore it.',
+    });
+    const email = await app.mailer.send({
+      to: input.email,
+      subject: `${req.auth.name} invited you to ${orgName} on Grantly`,
+      html,
+      text,
+      kind: 'invite',
+      organizationId: req.auth.organizationId,
+    });
     reply.status(201);
-    return { member, inviteLink: link };
+    return { member, inviteLink: link, email };
   });
 
   app.post('/team/:id/access-link', { config: { rateLimit: { max: 20, timeWindow: '1 hour' } } }, async (req) => {
@@ -134,7 +155,22 @@ export default async function teamRoutes(app: FastifyInstance) {
       return row;
     });
     const { link } = await generateLink(app, 'recovery', member.email);
-    return { link };
+    const orgName = await organizationName(app, req.auth.organizationId);
+    const { html, text } = renderEmail({
+      heading: 'Set your Grantly password',
+      intro: `${req.auth.name} sent you a link to set a new password for ${orgName} on Grantly.`,
+      action: { label: 'Set password', url: link },
+      footer: 'This link works once and expires soon. If you did not ask for it you can ignore this email.',
+    });
+    const email = await app.mailer.send({
+      to: member.email,
+      subject: 'Set your Grantly password',
+      html,
+      text,
+      kind: 'access_link',
+      organizationId: req.auth.organizationId,
+    });
+    return { link, email };
   });
 
   app.patch('/team/:id', async (req) => {

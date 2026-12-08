@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { as, form, jpeg, setupContext, today, type TestContext } from './helpers';
+import { as, form, jpeg, sentEmails, setupContext, today, type TestContext } from './helpers';
 
 let ctx: TestContext;
 let owner: Record<string, string>;
@@ -397,6 +397,31 @@ describe('security and permissions', () => {
     const res = await addExpense(g, '0');
     expect(res.statusCode).toBe(400);
     expect(res.json().error.message).toBe('Please enter an amount greater than zero');
+  });
+
+  it('emails one digest per person, respects their preference, and never sends twice', async () => {
+    const memberId = await ctx.addUser('Digest Member', 'Team member');
+    const insert = (userId: string, message: string, type = 'expense.approved') =>
+      ctx.sql`insert into app.notifications (organization_id, user_id, type, message) values (${ctx.orgId}, ${userId}, ${type}, ${message})`;
+    await ctx.app.digest.run();
+    sentEmails.length = 0;
+    await insert(ctx.ownerId, 'Your expense Taxi was approved');
+    await insert(ctx.ownerId, 'Budget for Travel is above 80%', 'budget.warning');
+    await insert(ctx.ownerId, 'Report ready', 'report.ready');
+    const pref = await ctx.app.inject({ method: 'PUT', url: '/me/email-preferences', headers: as(memberId), payload: { emailNotifications: false } });
+    expect(pref.statusCode).toBe(200);
+    await insert(memberId, 'Your expense Lunch was approved');
+    await ctx.app.digest.run();
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0]!.subject).toBe('Grantly: 2 new updates');
+    expect(sentEmails[0]!.text).toContain('Your expense Taxi was approved');
+    expect(sentEmails[0]!.text).not.toContain('Report ready');
+    await ctx.app.digest.run();
+    expect(sentEmails).toHaveLength(1);
+    const me = await ctx.app.inject({ method: 'GET', url: '/me', headers: as(memberId) });
+    expect(me.json().emailNotifications).toBe(false);
+    const [log] = await ctx.sql<{ n: number }[]>`select count(*)::int as n from app.email_log where kind = 'digest' and status = 'sent'`;
+    expect(log!.n).toBeGreaterThanOrEqual(1);
   });
 
   it('serves market rates for active currencies only', async () => {

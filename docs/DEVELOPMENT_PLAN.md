@@ -60,7 +60,7 @@ TeraOpenScience reporting is due in January and March 2027, so Milestone 1 deliv
 Not included, by decision or because an outside account is needed:
 
 - Database and receipt backups: removed at the owner's request.
-- Email notifications: need an email provider account (for example Resend or Brevo). In-app notifications cover every event.
+- Email: delivered through Gmail SMTP (invitations, password links, and a grouped update email for approvals, budgets and due payments), capped at 2000 a month and 90 a day. Each person can switch update emails off in their profile.
 - Cloudflare R2 overflow storage and UptimeRobot monitoring: need those accounts. The keep-alive workflow pings the API.
 
 ## Open confirmations from the TRD

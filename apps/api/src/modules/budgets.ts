@@ -34,7 +34,11 @@ export default async function budgetRoutes(app: FastifyInstance) {
         if (found.length !== ids.length) throw badRequest('One of the categories no longer exists');
       }
       const existing = await tx.select().from(budgets).where(eq(budgets.grantId, grant.id));
-      const before = Object.fromEntries(existing.map((b) => [b.categoryId, b.plannedAmount]));
+      const named = new Set([...ids, ...existing.map((b) => b.categoryId)]);
+      const nameRows = named.size ? await tx.select({ id: categories.id, name: categories.name }).from(categories).where(inArray(categories.id, [...named])) : [];
+      const nameOf = new Map(nameRows.map((r) => [r.id, r.name]));
+      const label = (categoryId: string) => nameOf.get(categoryId) ?? 'Removed category';
+      const before = Object.fromEntries(existing.map((b) => [label(b.categoryId), formatMoney(b.plannedAmount, grant.currency)]));
       const keep = new Set(ids);
       const removed = existing.filter((b) => !keep.has(b.categoryId)).map((b) => b.id);
       if (removed.length) await tx.delete(budgets).where(and(eq(budgets.grantId, grant.id), inArray(budgets.id, removed)));
@@ -45,7 +49,7 @@ export default async function budgetRoutes(app: FastifyInstance) {
           on conflict (grant_id, category_id) do update set planned_amount = excluded.planned_amount, updated_by = excluded.updated_by
         `);
       }
-      const after = Object.fromEntries(input.items.map((i) => [i.categoryId, i.plannedAmount]));
+      const after = Object.fromEntries(input.items.map((i) => [label(i.categoryId), formatMoney(i.plannedAmount, grant.currency)]));
       const changed = JSON.stringify(before) !== JSON.stringify(after);
       const result = await computeBudget(tx, req.auth.organizationId, grant.id, grant.currency);
       if (changed) {

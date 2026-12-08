@@ -70,7 +70,7 @@ export async function syncReminders(tx: Executor, organizationId: string): Promi
       organizationId,
       userIds: recipients.map((x) => x.id),
       type: 'recurring.due',
-      message: `${r.title} (${formatMoney(r.amount, r.currency)}) on ${r.grant_name} is due on ${r.next_due_on}`,
+      message: `${r.title} (${formatMoney(r.amount, r.currency)}) on ${r.grant_name} is due on ${longDate(r.next_due_on)}`,
       entityType: 'recurring',
       entityId: r.id,
       grantId: r.grant_id,
@@ -78,4 +78,9 @@ export async function syncReminders(tx: Executor, organizationId: string): Promi
     });
     await tx.execute(sql`update app.recurring_expenses set last_notified_on = ${r.next_due_on}::date where id = ${r.id}`);
   }
+}
+
+export function longDate(iso: string): string {
+  const d = new Date(`${String(iso).slice(0, 10)}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }

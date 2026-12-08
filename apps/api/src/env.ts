@@ -18,6 +18,13 @@ const envSchema = z.object({
     .transform((v) => v ?? '')
     .transform((v) => v.split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean)),
   WEB_APP_URL: z.string().url(),
+  SMTP_HOST: z.string().min(3).default('smtp.gmail.com'),
+  SMTP_PORT: z.coerce.number().int().default(465),
+  SMTP_USER: z.string().email().optional(),
+  SMTP_PASSWORD: z.string().min(8).optional(),
+  EMAIL_FROM: z.string().min(3).optional(),
+  EMAIL_MONTHLY_LIMIT: z.coerce.number().int().min(0).max(100000).default(2000),
+  EMAIL_DAILY_LIMIT: z.coerce.number().int().min(0).max(10000).default(90),
   RATES_URL: z.string().url().default('https://open.er-api.com/v6/latest'),
   REPORT_DIR: z.string().min(1).default(path.join(tmpdir(), 'grantly-reports')),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),

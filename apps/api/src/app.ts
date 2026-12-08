@@ -8,6 +8,8 @@ import { ZodError } from 'zod';
 import { MAX_FILES_PER_EXPENSE, MAX_UPLOAD_BYTES } from '@grantly/shared';
 import { effectivePermissions } from './lib/access';
 import type { AuthContext, Deps } from './lib/context';
+import { EmailDigest } from './lib/email-digest';
+import { Mailer, smtpTransport } from './lib/mailer';
 import { ReportJobs } from './lib/report-jobs';
 import { AppError, forbidden, unauthorized } from './lib/errors';
 import { registerRoutes } from './modules/routes';
@@ -78,6 +80,21 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
   app.decorate('reports', reports);
   app.addHook('onReady', () => reports.start());
   app.addHook('onClose', async () => reports.stop());
+  const mailer = new Mailer({
+    db: deps.db,
+    log: app.log,
+    transport: deps.mailTransport ?? smtpTransport({ host: deps.env.SMTP_HOST, port: deps.env.SMTP_PORT, user: deps.env.SMTP_USER, password: deps.env.SMTP_PASSWORD }),
+    from: deps.env.EMAIL_FROM ?? (deps.env.SMTP_USER ? `Grantly <${deps.env.SMTP_USER}>` : 'Grantly'),
+    monthlyLimit: deps.env.EMAIL_MONTHLY_LIMIT,
+    dailyLimit: deps.env.EMAIL_DAILY_LIMIT,
+  });
+  const digest = new EmailDigest({ db: deps.db, mailer, log: app.log, webAppUrl: deps.env.WEB_APP_URL });
+  app.decorate('mailer', mailer);
+  app.decorate('digest', digest);
+  if (deps.env.NODE_ENV !== 'test') {
+    app.addHook('onReady', async () => digest.start());
+    app.addHook('onClose', async () => digest.stop());
+  }
   app.decorateRequest('auth', undefined as unknown as AuthContext);
 
   await app.register(helmet, {

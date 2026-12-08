@@ -1,7 +1,7 @@
 import type { Totals } from '@grantly/shared';
 import { formatMoney } from '@/lib/format';
 import { Card, ProgressBar, Skeleton, cn } from '@/components/ui';
-import { MarketEquivalent, useMarketRate } from './MarketRate';
+import { MarketEquivalent, formatApprox, useMarketRate } from './MarketRate';
 
 export function BalanceCard({
   totals,
@@ -57,7 +57,7 @@ function Loaded({ totals, currency, localCurrency, label }: { totals: Totals; cu
         </div>
         <ProgressBar value={totals.utilization} />
         {market.rate && localCurrency && (
-          <p className="num mt-2 text-right text-sm text-muted">Total grant ≈ {formatMoney(Number(totals.approved) * market.rate, localCurrency)}</p>
+          <p className="num mt-2 text-right text-sm text-muted">Total grant ≈ {formatApprox(Number(totals.approved) * market.rate, localCurrency)}</p>
         )}
       </div>
     </Card>

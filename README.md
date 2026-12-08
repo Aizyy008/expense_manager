@@ -65,6 +65,7 @@ API tests start a disposable Postgres container, or use `TEST_DATABASE_URL` when
 2. Set the secret variables: `DATABASE_URL` (Supabase session pooler, port 5432), `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `CORS_ORIGINS` (the Vercel URL), and `WEB_APP_URL` (the Vercel URL).
 3. Migrations run automatically on every start.
 4. Optional: `REPORT_DIR` sets where generated reports are kept for 24 hours (defaults to the system temp folder).
+5. Email: set `SMTP_USER` (a Gmail address) and `SMTP_PASSWORD` (a Google app password for that account). Invitations, password links and grouped update emails are then sent from that address. `EMAIL_MONTHLY_LIMIT` (default 2000) and `EMAIL_DAILY_LIMIT` (default 90) cap sending; every attempt is recorded in `app.email_log`. Without these variables the app still works and shows copyable links.
 
 ### Web on Vercel
 

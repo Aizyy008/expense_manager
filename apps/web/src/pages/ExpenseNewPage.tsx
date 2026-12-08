@@ -485,16 +485,14 @@ export function ExpenseNewPage() {
           </Card>
         )}
 
-        <div className="sticky bottom-20 z-10 flex gap-2 rounded-card border border-line bg-card/95 p-3 backdrop-blur lg:bottom-4">
-          <Link to="/" className="inline-flex h-12 items-center justify-center rounded-control px-4 font-medium text-muted hover:bg-page">
+        <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-end">
+          <Link to="/" className="inline-flex h-12 items-center justify-center rounded-control px-5 font-medium text-muted hover:bg-card hover:text-ink">
             Cancel
           </Link>
-          <span className="hidden sm:flex">
-            <Button variant="outline" size="lg" onClick={(e) => submit(e, true)} disabled={mutation.isPending}>
-              Save draft
-            </Button>
-          </span>
-          <Button type="submit" size="lg" className="flex-1" loading={mutation.isPending && !asDraft} disabled={(funds !== null && !funds.canOverride) || (mutation.isPending && asDraft)}>
+          <Button variant="outline" size="lg" onClick={(e) => submit(e, true)} disabled={mutation.isPending} loading={mutation.isPending && asDraft}>
+            Save draft
+          </Button>
+          <Button type="submit" size="lg" className="sm:min-w-52" loading={mutation.isPending && !asDraft} disabled={(funds !== null && !funds.canOverride) || (mutation.isPending && asDraft)}>
             {mutation.isPending && !asDraft
               ? files.length
                 ? 'Uploading receipts…'

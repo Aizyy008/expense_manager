@@ -48,6 +48,7 @@ export interface Me {
   role: RoleRef;
   permissions: Permission[];
   organization: OrgSettings;
+  emailNotifications: boolean;
 }
 
 export interface Member {
