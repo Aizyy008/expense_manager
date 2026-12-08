@@ -69,7 +69,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
 
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const [style, setStyle] = useState<CSSProperties>({});
+  const [style, setStyle] = useState<CSSProperties>({ position: 'fixed', top: 0, left: 0, visibility: 'hidden' });
   const buttonRef = useRef<HTMLButtonElement>(null);
   const nativeRef = useRef<HTMLSelectElement | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -131,7 +131,12 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
   useEffect(() => {
     if (!open) return;
     listRef.current?.focus({ preventScroll: true });
-    listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' });
+    const list = listRef.current;
+    const item = list?.querySelector<HTMLElement>(`[data-index="${active}"]`);
+    if (list && item) {
+      if (item.offsetTop < list.scrollTop) list.scrollTop = item.offsetTop - 6;
+      else if (item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight + 6;
+    }
   }, [open, active]);
 
   const firstEnabled = (from: number, step: 1 | -1) => {
@@ -141,6 +146,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
 
   const openList = () => {
     if (disabled || !items.length) return;
+    setStyle({ position: 'fixed', top: 0, left: 0, visibility: 'hidden' });
     setActive(selectedIndex >= 0 ? selectedIndex : Math.max(0, firstEnabled(0, 1)));
     setOpen(true);
   };

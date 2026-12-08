@@ -49,14 +49,16 @@ function Loaded({ totals, currency, localCurrency, label }: { totals: Totals; cu
         <Stat label="Not yet received" value={formatMoney(totals.unreceived, currency)} />
       </dl>
       <div className="mt-5">
-        <div className="mb-2 flex items-center justify-between text-sm">
-          <span className="text-muted">Budget used</span>
+        <div className="mb-2 flex items-center justify-between gap-3 text-sm">
+          <span className="shrink-0 text-muted">Budget used</span>
           <span className="num font-medium text-ink">
             {totals.utilization}% of {formatMoney(totals.approved, currency)}
-            {market.rate && localCurrency && <span className="font-normal text-muted"> · ≈ {formatMoney(Number(totals.approved) * market.rate, localCurrency)}</span>}
           </span>
         </div>
         <ProgressBar value={totals.utilization} />
+        {market.rate && localCurrency && (
+          <p className="num mt-2 text-right text-sm text-muted">Total grant ≈ {formatMoney(Number(totals.approved) * market.rate, localCurrency)}</p>
+        )}
       </div>
     </Card>
   );

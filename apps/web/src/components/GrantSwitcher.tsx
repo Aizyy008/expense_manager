@@ -39,8 +39,13 @@ export function GrantSwitcher({ className }: { className?: string }) {
 
   useEffect(() => {
     if (!open) return;
-    listRef.current?.focus();
-    listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' });
+    listRef.current?.focus({ preventScroll: true });
+    const list = listRef.current;
+    const item = list?.querySelector<HTMLElement>(`[data-index="${active}"]`);
+    if (list && item) {
+      if (item.offsetTop < list.scrollTop) list.scrollTop = item.offsetTop - 6;
+      else if (item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight + 6;
+    }
   }, [open, active]);
 
   const openList = () => {
