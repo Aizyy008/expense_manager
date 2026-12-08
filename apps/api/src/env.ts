@@ -18,6 +18,7 @@ const envSchema = z.object({
     .transform((v) => v ?? '')
     .transform((v) => v.split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean)),
   WEB_APP_URL: z.string().url(),
+  RATES_URL: z.string().url().default('https://open.er-api.com/v6/latest'),
   REPORT_DIR: z.string().min(1).default(path.join(tmpdir(), 'grantly-reports')),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });

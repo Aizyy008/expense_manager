@@ -365,3 +365,11 @@ export interface PendingApproval {
 export interface ApiErrorBody {
   error: { code: string; message: string; fields?: Record<string, string> };
 }
+
+export interface LiveRates {
+  base: string;
+  rates: Record<string, string>;
+  updatedAt: string;
+  nextUpdateAt: string;
+  source: string;
+}

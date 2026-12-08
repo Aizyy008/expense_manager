@@ -2,6 +2,8 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { FastifyInstance } from 'fastify';
 import postgres from 'postgres';
 import sharp from 'sharp';
@@ -53,6 +55,7 @@ export async function setupContext(): Promise<TestContext> {
   const sql = postgres(url, { max: 2, onnotice: () => undefined });
   const handle = createDb(url, 4);
   const storage = new MemoryStorage();
+  const ratesServer = await startRatesServer();
   const env: Env = {
     NODE_ENV: 'test',
     PORT: 0,
@@ -65,6 +68,7 @@ export async function setupContext(): Promise<TestContext> {
     CORS_ORIGINS: ['http://localhost:5173'],
     WEB_APP_URL: 'http://localhost:5173',
     LOG_LEVEL: 'error',
+    RATES_URL: `http://127.0.0.1:${(ratesServer.address() as AddressInfo).port}/latest`,
     REPORT_DIR: mkdtempSync(path.join(tmpdir(), 'grantly-test-reports-')),
   };
   const app = await buildApp({
@@ -109,6 +113,7 @@ export async function setupContext(): Promise<TestContext> {
       await app.close();
       await handle.close();
       await sql.end();
+      await new Promise((resolve) => ratesServer.close(resolve));
     },
   };
 }
@@ -133,4 +138,23 @@ export function form(fields: Record<string, string>, files: { name: string; body
 
 export function today(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+async function startRatesServer(): Promise<Server> {
+  const server = createServer((req, res) => {
+    const base = (req.url ?? '').split('/').pop() ?? 'USD';
+    const now = Math.floor(Date.now() / 1000);
+    res.setHeader('content-type', 'application/json');
+    res.end(
+      JSON.stringify({
+        result: 'success',
+        base_code: base,
+        time_last_update_unix: now - 3600,
+        time_next_update_unix: now + 3600,
+        rates: { [base]: 1, PKR: 280.5, EUR: 0.92, GBP: 0.79, XYZ: 5 },
+      }),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return server;
 }

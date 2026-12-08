@@ -5,6 +5,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { fundingCreateSchema } from '@grantly/shared';
 import { GrantPicker, useDefaultGrant } from '@/features/GrantPicker';
+import { MarketEquivalent } from '@/features/MarketRate';
 import { RateField } from '@/features/RateField';
 import { ReceiptPicker, type PickedFile } from '@/features/ReceiptPicker';
 import { Button, ButtonLink, Card, EmptyState, Field, Input, LoadingBlock, PageHeader, Select, Textarea } from '@/components/ui';
@@ -94,6 +95,7 @@ export function FundingNewPage() {
             </Field>
           </div>
           {grant && <RateField currency={v.currency} reportingCurrency={grant.currency} amount={v.amount} value={v.exchangeRate} onChange={set('exchangeRate')} error={errors.exchangeRate} />}
+          {grant && <MarketEquivalent amount={v.amount} from={v.currency} to={v.currency === grant.spendingCurrency ? grant.currency : grant.spendingCurrency} className="rounded-control bg-accent-soft/60 px-3 py-2.5" />}
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Date received" required error={errors.receivedOn}>
               {(id) => <Input id={id} type="date" max={todayIso()} value={v.receivedOn} onChange={(e) => set('receivedOn')(e.target.value)} />}

@@ -1,8 +1,21 @@
 import type { Totals } from '@grantly/shared';
 import { formatMoney } from '@/lib/format';
 import { Card, ProgressBar, Skeleton, cn } from '@/components/ui';
+import { MarketEquivalent } from './MarketRate';
 
-export function BalanceCard({ totals, currency, loading, label = 'Available balance' }: { totals?: Totals; currency?: string | null; loading?: boolean; label?: string }) {
+export function BalanceCard({
+  totals,
+  currency,
+  localCurrency,
+  loading,
+  label = 'Available balance',
+}: {
+  totals?: Totals;
+  currency?: string | null;
+  localCurrency?: string | null;
+  loading?: boolean;
+  label?: string;
+}) {
   if (loading || !totals || !currency) {
     return (
       <Card className="p-5 sm:p-6">
@@ -23,6 +36,7 @@ export function BalanceCard({ totals, currency, loading, label = 'Available bala
       <p className={cn('num mt-1 text-[34px] leading-tight font-semibold tracking-tight sm:text-[40px]', negative ? 'text-danger' : 'text-ink')}>
         {formatMoney(totals.remaining, currency)}
       </p>
+      <MarketEquivalent amount={totals.remaining} from={currency} to={localCurrency} className="mt-2" />
       <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4 border-t border-line pt-5 sm:grid-cols-4">
         <Stat label="Received" value={formatMoney(totals.received, currency)} />
         <Stat label="Spent" value={formatMoney(totals.spent, currency)} />

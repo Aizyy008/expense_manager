@@ -248,7 +248,7 @@ export function GrantDetailPage() {
       {tab === 'overview' && (
         <div className="grid gap-4 lg:grid-cols-3 lg:gap-6 [&>*]:min-w-0">
           <div className="flex min-w-0 flex-col gap-4 lg:col-span-2 lg:gap-6">
-            <BalanceCard totals={s?.totals ?? g.totals} currency={g.currency} loading={summary.isLoading} />
+            <BalanceCard totals={s?.totals ?? g.totals} currency={g.currency} localCurrency={g.spendingCurrency} loading={summary.isLoading} />
             {s && s.pendingApprovals > 0 && (
               <Alert tone="accent" title={`${s.pendingApprovals} expense${s.pendingApprovals === 1 ? '' : 's'} waiting for your approval`} action={<ButtonLink to={`/approvals?grantId=${g.id}`} variant="outline" size="sm">Review</ButtonLink>} />
             )}

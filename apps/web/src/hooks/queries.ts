@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type {
+  LiveRates,
   ActivityEntry,
   Category,
   CurrencyItem,
@@ -76,6 +77,15 @@ export const useFunding = (grantId: string | undefined) =>
   useQuery({ queryKey: keys.funding(grantId ?? ''), queryFn: () => api.get<FundingRow[]>(`/grants/${grantId}/funding`), enabled: Boolean(grantId) });
 export const useRates = (grantId: string | undefined) =>
   useQuery({ queryKey: keys.rates(grantId ?? ''), queryFn: () => api.get<Record<string, string>>(`/grants/${grantId}/rates`), enabled: Boolean(grantId) });
+export const useLiveRates = (base: string | null | undefined) =>
+  useQuery({
+    queryKey: ['live-rates', base ?? ''],
+    queryFn: () => api.get<LiveRates>('/rates/live', { base: base ?? undefined }),
+    enabled: Boolean(base),
+    staleTime: 30 * 60_000,
+    refetchInterval: 60 * 60_000,
+    retry: 1,
+  });
 export const useCategories = () => useQuery({ queryKey: keys.categories, queryFn: () => api.get<Category[]>('/categories'), staleTime: 60_000 });
 export const useCurrencies = () => useQuery({ queryKey: keys.currencies, queryFn: () => api.get<CurrencyItem[]>('/currencies'), staleTime: 60_000 });
 export const usePaymentMethods = () =>

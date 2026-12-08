@@ -87,10 +87,8 @@ export function ExpenseNewPage() {
   }, [grant?.id, me]);
 
   useEffect(() => {
-    if (!grant || !currency || currency === grant.currency) return setRate('');
-    const known = rates.data?.[currency];
-    if (known) setRate(String(Number(known)));
-  }, [currency, grant?.id, rates.data]);
+    if (!grant || !currency || currency === grant.currency) setRate('');
+  }, [currency, grant?.id]);
 
   useEffect(() => {
     if (categoryId || !categories.data) return;
@@ -345,7 +343,7 @@ export function ExpenseNewPage() {
           )}
           {grant && (
             <div className="mt-4">
-              <RateField currency={currency} reportingCurrency={grant.currency} amount={amount} value={rate} onChange={setRate} error={errors.exchangeRate} />
+              <RateField currency={currency} reportingCurrency={grant.currency} amount={amount} value={rate} onChange={setRate} error={errors.exchangeRate} fallback={rates.data?.[currency]} />
             </div>
           )}
         </Card>

@@ -398,6 +398,18 @@ describe('security and permissions', () => {
     expect(res.statusCode).toBe(400);
     expect(res.json().error.message).toBe('Please enter an amount greater than zero');
   });
+
+  it('serves market rates for active currencies only', async () => {
+    const res = await ctx.app.inject({ method: 'GET', url: '/rates/live?base=usd', headers: as(ctx.ownerId) });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.base).toBe('USD');
+    expect(body.rates.PKR).toBe('280.5');
+    expect(body.rates.XYZ).toBeUndefined();
+    expect(body.rates.USD).toBeUndefined();
+    const bad = await ctx.app.inject({ method: 'GET', url: '/rates/live?base=1', headers: as(ctx.ownerId) });
+    expect(bad.statusCode).toBe(400);
+  });
 });
 
 describe('milestone 2 workflows', () => {

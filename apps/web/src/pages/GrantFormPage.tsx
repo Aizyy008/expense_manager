@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { MarketEquivalent } from '@/features/MarketRate';
 import { useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
 import { GRANT_STATUSES, GRANT_STATUS_LABELS, grantCreateSchema, grantUpdateSchema, type Grant } from '@grantly/shared';
@@ -145,6 +146,7 @@ export function GrantFormPage() {
               )}
             </Field>
           </div>
+          <MarketEquivalent amount={v.approvedAmount} from={v.currency} to={v.spendingCurrency} className="-mt-1 rounded-control bg-accent-soft/60 px-3 py-2.5" />
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Start date" required error={errors.startDate}>
               {(id, d) => <Input id={id} aria-describedby={d} type="date" value={v.startDate} onChange={set('startDate')} invalid={!!errors.startDate} />}

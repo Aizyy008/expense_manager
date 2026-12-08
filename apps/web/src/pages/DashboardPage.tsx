@@ -24,6 +24,15 @@ function QuickAction({ to, icon, label }: { to: string; icon: ReactNode; label: 
   );
 }
 
+function commonSpendingCurrency(grants: { currency: string; spendingCurrency: string; status: string }[], reporting: string | null): string | null {
+  const counts = new Map<string, number>();
+  for (const g of grants) {
+    if (g.status === 'archived' || g.currency !== reporting || g.spendingCurrency === reporting) continue;
+    counts.set(g.spendingCurrency, (counts.get(g.spendingCurrency) ?? 0) + 1);
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
 export function DashboardPage() {
   const { me, can } = useAuth();
   const { grantId } = useGrantScope();
@@ -32,6 +41,7 @@ export function DashboardPage() {
   const s = summary.data;
   const selected = grants.data?.find((g) => g.id === grantId);
   const q = grantId ? `?grantId=${grantId}` : '';
+  const localCurrency = selected?.spendingCurrency ?? commonSpendingCurrency(grants.data ?? [], s?.scope.currency ?? null);
   const actions = [
     can('expense.create') && { to: `/expenses/new${q}`, icon: <Plus className="h-5 w-5" aria-hidden />, label: 'Add expense' },
     can('funding.create') && { to: `/funding/new${q}`, icon: <ArrowDownLeft className="h-5 w-5" aria-hidden />, label: 'Add received funds' },
@@ -69,7 +79,7 @@ export function DashboardPage() {
       ) : (
         <div className="grid gap-4 lg:grid-cols-3 lg:gap-6 [&>*]:min-w-0">
           <div className="flex min-w-0 flex-col gap-4 lg:col-span-2 lg:gap-6">
-            <BalanceCard totals={s?.totals} currency={s?.scope.currency} loading={summary.isLoading} />
+            <BalanceCard totals={s?.totals} currency={s?.scope.currency} localCurrency={localCurrency} loading={summary.isLoading} />
             {s && s.otherCurrencies.length > 0 && (
               <Alert tone="accent" title="Some grants report in another currency">
                 {s.otherCurrencies.map((o) => (

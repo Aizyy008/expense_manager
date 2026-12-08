@@ -110,7 +110,7 @@ export function ExpenseEditModal({ expense, onClose, onSaved }: { expense: Expen
             )}
           </Field>
         </div>
-        <RateField currency={v.currency} reportingCurrency={expense.reportingCurrency} amount={v.amount} value={v.exchangeRate} onChange={set('exchangeRate')} error={errors.exchangeRate} />
+        <RateField currency={v.currency} reportingCurrency={expense.reportingCurrency} amount={v.amount} value={v.exchangeRate} onChange={set('exchangeRate')} error={errors.exchangeRate} autoFill={false} />
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Category" required error={errors.categoryId}>
             {(id) => (
