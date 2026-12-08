@@ -1,5 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { normalizeDatabaseUrl } from '../src/lib/db-url';
 import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
 
@@ -46,7 +47,7 @@ if (isMain) {
     console.error('DATABASE_URL is required');
     process.exit(1);
   }
-  migrate(url)
+  migrate(normalizeDatabaseUrl(url))
     .then((applied) => {
       console.log(applied.length ? `Applied: ${applied.join(', ')}` : 'Database is up to date');
     })

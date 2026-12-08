@@ -13,3 +13,4 @@ LOCAL_ADMIN_CREDENTIALS.txt
 .vercel
 dev-dist
 *.tsbuildinfo
+LOCAL_DEPLOY_SETTINGS.txt
