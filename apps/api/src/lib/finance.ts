@@ -1,5 +1,5 @@
 import { sql, type SQL } from 'drizzle-orm';
-import type { CategoryTotal, MemberHolding, Totals } from '@grantly/shared';
+import type { CategoryTotal, LocalTotals, MemberHolding, Totals } from '@grantly/shared';
 import type { Executor } from '../db/client';
 import { add, fixed, ratio, sub } from './decimal';
 
@@ -8,13 +8,43 @@ export const COUNTED_EXPENSE = sql`e.deleted_at is null and e.status in ('record
 export type GrantFigures = {
   grantId: string;
   currency: string;
+  spendingCurrency?: string;
   approved: string;
   received: string;
   spent: string;
   transferred: string;
+  /** Per kind: amounts recorded in the spending currency, and the reporting value of everything else. */
+  receivedNative?: string;
+  receivedNativeReporting?: string;
+  receivedOther?: string;
+  spentNative?: string;
+  spentOther?: string;
+  transferredNative?: string;
+  transferredOther?: string;
 };
 
-export function toTotals(f: { approved: string; received: string; spent: string; transferred: string }): Totals {
+type FigureInput = Pick<GrantFigures, 'approved' | 'received' | 'spent' | 'transferred'> & Partial<GrantFigures>;
+
+/**
+ * Money actually received and spent in the grant's spending currency, for grants where some funds arrived in it.
+ * Everything recorded in another currency is left in reporting terms, for the app to show at the latest market rate.
+ */
+function localTotals(f: FigureInput): LocalTotals | null {
+  if (!f.spendingCurrency || f.spendingCurrency === f.currency) return null;
+  if (!Number(f.receivedNative ?? 0)) return null;
+  return {
+    currency: f.spendingCurrency,
+    received: fixed(f.receivedNative),
+    spent: fixed(f.spentNative),
+    transferred: fixed(f.transferredNative),
+    receivedReporting: fixed(f.receivedNativeReporting),
+    receivedOther: fixed(f.receivedOther),
+    spentOther: fixed(f.spentOther),
+    transferredOther: fixed(f.transferredOther),
+  };
+}
+
+export function toTotals(f: FigureInput): Totals {
   const unreceived = sub(f.approved, f.received);
   return {
     approved: fixed(f.approved),
@@ -24,28 +54,46 @@ export function toTotals(f: { approved: string; received: string; spent: string;
     remaining: sub(f.received, f.spent),
     unreceived: Number(unreceived) > 0 ? unreceived : '0.00',
     utilization: ratio(f.spent, f.approved),
+    local: localTotals(f),
   };
 }
 
 export async function grantFigures(tx: Executor, grantCondition: SQL): Promise<GrantFigures[]> {
   const rows = await tx.execute<GrantFigures>(sql`
-    select g.id as "grantId", g.currency,
+    select g.id as "grantId", g.currency, g.spending_currency as "spendingCurrency",
            g.approved_amount::text as approved,
            coalesce(f.total, 0)::text as received,
            coalesce(x.total, 0)::text as spent,
-           coalesce(t.total, 0)::text as transferred
+           coalesce(t.total, 0)::text as transferred,
+           coalesce(f.native, 0)::text as "receivedNative",
+           coalesce(f.native_reporting, 0)::text as "receivedNativeReporting",
+           coalesce(f.other, 0)::text as "receivedOther",
+           coalesce(x.native, 0)::text as "spentNative",
+           coalesce(x.other, 0)::text as "spentOther",
+           coalesce(t.native, 0)::text as "transferredNative",
+           coalesce(t.other, 0)::text as "transferredOther"
     from app.grants g
     left join (
-      select grant_id, sum(amount_reporting) as total from app.grant_funding
-      where deleted_at is null group by grant_id
+      select r.grant_id, sum(r.amount_reporting) as total,
+             sum(r.amount) filter (where r.currency = gg.spending_currency) as native,
+             sum(r.amount_reporting) filter (where r.currency = gg.spending_currency) as native_reporting,
+             sum(r.amount_reporting) filter (where r.currency <> gg.spending_currency) as other
+      from app.grant_funding r join app.grants gg on gg.id = r.grant_id
+      where r.deleted_at is null group by r.grant_id
     ) f on f.grant_id = g.id
     left join (
-      select e.grant_id, sum(e.amount_reporting) as total from app.expenses e
+      select e.grant_id, sum(e.amount_reporting) as total,
+             sum(e.amount) filter (where e.currency = gg.spending_currency) as native,
+             sum(e.amount_reporting) filter (where e.currency <> gg.spending_currency) as other
+      from app.expenses e join app.grants gg on gg.id = e.grant_id
       where ${COUNTED_EXPENSE} group by e.grant_id
     ) x on x.grant_id = g.id
     left join (
-      select grant_id, sum(amount_reporting) as total from app.transfers
-      where deleted_at is null group by grant_id
+      select r.grant_id, sum(r.amount_reporting) as total,
+             sum(r.amount) filter (where r.currency = gg.spending_currency) as native,
+             sum(r.amount_reporting) filter (where r.currency <> gg.spending_currency) as other
+      from app.transfers r join app.grants gg on gg.id = r.grant_id
+      where r.deleted_at is null group by r.grant_id
     ) t on t.grant_id = g.id
     where ${grantCondition}
   `);
@@ -56,16 +104,35 @@ export function totalsByCurrency(figures: GrantFigures[]): { currency: string; t
   const groups = new Map<string, GrantFigures[]>();
   for (const f of figures) groups.set(f.currency, [...(groups.get(f.currency) ?? []), f]);
   return [...groups.entries()]
-    .map(([currency, list]) => ({
-      currency,
-      totals: toTotals({
+    .map(([currency, list]) => {
+      const totals = toTotals({
         approved: add(...list.map((l) => l.approved)),
         received: add(...list.map((l) => l.received)),
         spent: add(...list.map((l) => l.spent)),
         transferred: add(...list.map((l) => l.transferred)),
-      }),
-    }))
+      });
+      return { currency, totals: { ...totals, local: combineLocal(list) } };
+    })
     .sort((a, b) => Number(b.totals.approved) - Number(a.totals.approved));
+}
+
+/** Adds up each grant's spending-currency figures, when every grant has them in the same currency. */
+function combineLocal(list: GrantFigures[]): LocalTotals | null {
+  const locals = list.map((l) => toTotals(l).local);
+  const first = locals[0];
+  if (!first || locals.some((l) => !l || l.currency !== first.currency)) return null;
+  const all = locals as LocalTotals[];
+  const sum = (k: Exclude<keyof LocalTotals, 'currency'>) => add(...all.map((l) => l[k]));
+  return {
+    currency: first.currency,
+    received: sum('received'),
+    spent: sum('spent'),
+    transferred: sum('transferred'),
+    receivedReporting: sum('receivedReporting'),
+    receivedOther: sum('receivedOther'),
+    spentOther: sum('spentOther'),
+    transferredOther: sum('transferredOther'),
+  };
 }
 
 export async function availableFunds(tx: Executor, grantId: string, excludeExpenseId?: string): Promise<string> {

@@ -102,6 +102,22 @@ export interface Totals {
   remaining: string;
   unreceived: string;
   utilization: number;
+  /** Amounts actually received and spent in the grant's spending currency, when any funds arrived in it. */
+  local?: LocalTotals | null;
+}
+
+export interface LocalTotals {
+  currency: string;
+  /** Amounts recorded in the spending currency, at face value. */
+  received: string;
+  spent: string;
+  transferred: string;
+  /** The reporting-currency value of the funds received in the spending currency. */
+  receivedReporting: string;
+  /** Reporting-currency value of everything recorded in other currencies; shown at the latest market rate. */
+  receivedOther: string;
+  spentOther: string;
+  transferredOther: string;
 }
 
 export interface CategoryTotal {
