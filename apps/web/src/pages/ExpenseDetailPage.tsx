@@ -1,11 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Pencil, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { ArrowLeft, Check, Pencil, RotateCcw, Send, Trash2, Upload, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
 import type { Expense } from '@grantly/shared';
 import { ActivityTimeline } from '@/features/ActivityTimeline';
 import { ExpenseEditModal } from '@/features/ExpenseEditModal';
+import { ExpenseDecisionModal, ExpenseStatusBadge } from '@/features/ExpenseStatus';
 import { ReceiptPicker, type PickedFile } from '@/features/ReceiptPicker';
 import { ReceiptViewer, Thumb } from '@/features/ReceiptViewer';
 import { Alert, Badge, Button, Card, CardHeader, ConfirmDialog, ErrorState, LoadingBlock, PageHeader } from '@/components/ui';
@@ -37,6 +38,7 @@ export function ExpenseDetailPage() {
   const [removeId, setRemoveId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [newFiles, setNewFiles] = useState<PickedFile[]>([]);
+  const [decision, setDecision] = useState<'approve' | 'reject' | 'submit' | null>(null);
 
   const refresh = (data?: Expense) => {
     if (data) qc.setQueryData(['expense', id], data);
@@ -90,6 +92,8 @@ export function ExpenseDetailPage() {
   const own = e.createdBy === me?.id || e.paidBy === me?.id;
   const canEdit = !e.deletedAt && (can('expense.editAny') || (can('expense.editOwn') && own));
   const canDelete = !e.deletedAt && (can('expense.deleteAny') || (can('expense.deleteOwn') && own));
+  const canSubmit = canEdit && (e.status === 'draft' || e.status === 'rejected');
+  const lastDecision = e.approvals[0];
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -99,10 +103,20 @@ export function ExpenseDetailPage() {
             <ArrowLeft className="h-4 w-4" aria-hidden /> Back
           </button>
         }
-        title={e.title}
+        title={
+          <span className="flex min-w-0 items-center gap-3">
+            <span className="min-w-0 truncate">{e.title}</span>
+            <ExpenseStatusBadge status={e.status} />
+          </span>
+        }
         subtitle={`${expenseCode(e.id)} · ${e.grantName}`}
         actions={
           <>
+            {canSubmit && (
+              <Button icon={<Send className="h-4 w-4" aria-hidden />} onClick={() => setDecision('submit')}>
+                {e.status === 'draft' ? 'Submit' : 'Resubmit'}
+              </Button>
+            )}
             {canEdit && (
               <Button variant="outline" icon={<Pencil className="h-4 w-4" aria-hidden />} onClick={() => setEditing(true)}>
                 Edit
@@ -125,6 +139,36 @@ export function ExpenseDetailPage() {
         {e.deletedAt && (
           <Alert tone="danger" title="This expense was deleted">
             Deleted by {e.deletedByName} on {formatDateTime(e.deletedAt)}. It is excluded from totals but kept for the audit history.
+          </Alert>
+        )}
+        {e.status === 'draft' && (
+          <Alert tone="accent" title="Draft">
+            Only you can see this expense. It does not count against the balance until you submit it.
+          </Alert>
+        )}
+        {e.status === 'submitted' && !e.deletedAt && (
+          <div className="flex flex-col gap-3 rounded-card bg-warn-soft p-4 sm:flex-row sm:items-center sm:p-5">
+            <div className="min-w-0 flex-1">
+              <p className="font-medium text-warn">Waiting for approval</p>
+              <p className="text-sm text-ink/80">
+                {e.canReview ? 'Check the details and receipt, then decide.' : 'It does not count against the balance until a reviewer approves it.'}
+              </p>
+            </div>
+            {e.canReview && (
+              <div className="flex gap-2">
+                <Button variant="outline" className="flex-1 bg-card text-danger sm:flex-none" icon={<X className="h-4 w-4" aria-hidden />} onClick={() => setDecision('reject')}>
+                  Reject
+                </Button>
+                <Button className="flex-1 sm:flex-none" icon={<Check className="h-4 w-4" aria-hidden />} onClick={() => setDecision('approve')}>
+                  Approve
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+        {e.status === 'rejected' && lastDecision && (
+          <Alert tone="danger" title={`Rejected by ${lastDecision.reviewerName}`}>
+            {lastDecision.reason ?? 'No reason given.'} Edit it if needed, then resubmit.
           </Alert>
         )}
         <Card className="p-5 sm:p-6">
@@ -201,6 +245,26 @@ export function ExpenseDetailPage() {
           </div>
         </Card>
 
+        {e.approvals.length > 0 && (
+          <Card>
+            <CardHeader title="Approval decisions" />
+            <ul className="divide-y divide-line">
+              {e.approvals.map((a) => (
+                <li key={a.id} className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Badge tone={a.decision === 'approved' ? 'success' : 'danger'}>{a.decision === 'approved' ? 'Approved' : 'Rejected'}</Badge>
+                    <span className="truncate text-sm font-medium">{a.reviewerName}</span>
+                  </span>
+                  <span className="text-sm text-muted">
+                    {a.reason ? `${a.reason} · ` : ''}
+                    {formatDateTime(a.decidedAt)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+
         <Card>
           <CardHeader title="History" />
           <div className="p-4 sm:p-5">
@@ -210,6 +274,17 @@ export function ExpenseDetailPage() {
       </div>
 
       {viewer !== null && <ReceiptViewer items={e.attachments} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />}
+      {decision && (
+        <ExpenseDecisionModal
+          expense={e}
+          action={{ kind: decision }}
+          onClose={() => setDecision(null)}
+          onDone={(d) => {
+            refresh(d);
+            setDecision(null);
+          }}
+        />
+      )}
       {editing && <ExpenseEditModal expense={e} onClose={() => setEditing(false)} onSaved={(d) => { refresh(d); setEditing(false); }} />}
       <ConfirmDialog
         open={confirmDelete}

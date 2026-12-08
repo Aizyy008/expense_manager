@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { z } from 'zod';
 
 const envSchema = z.object({
@@ -14,6 +16,7 @@ const envSchema = z.object({
     .min(1)
     .transform((v) => v.split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean)),
   WEB_APP_URL: z.string().url(),
+  REPORT_DIR: z.string().min(1).default(path.join(tmpdir(), 'grantly-reports')),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });
 

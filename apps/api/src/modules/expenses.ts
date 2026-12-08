@@ -2,23 +2,30 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
+  approvalDecisionSchema,
   expenseCreateSchema,
+  expenseSubmitSchema,
   expenseUpdateSchema,
   formatMoney,
   MAX_FILES_PER_EXPENSE,
   uuidSchema,
+  type ApprovalEntry,
   type Attachment,
   type Expense,
+  type PendingApproval,
 } from '@grantly/shared';
 import { withOrg, type Executor } from '../db/client';
-import { categories, expenseAttachments, expenses, paymentMethods, users } from '../db/schema';
-import { assertGrantWritable, getAccessibleGrant, hasPermission, requirePermission } from '../lib/access';
+import { approvals, categories, expenseAttachments, expenses, paymentMethods, users } from '../db/schema';
+import { assertGrantWritable, getAccessibleGrant, grantVisibleSql, hasPermission, requirePermission, type GrantRow } from '../lib/access';
 import type { AuthContext } from '../lib/context';
 import { diff, logActivity } from '../lib/activity';
 import { assertActiveCurrency, resolveRate } from '../lib/currency';
 import { gt } from '../lib/decimal';
 import { badRequest, forbidden, notFound, unprocessable } from '../lib/errors';
+import { alertBudget } from '../lib/budget';
 import { availableFunds } from '../lib/finance';
+import { notify, usersWithPermission } from '../lib/notify';
+import { advanceRecurring } from '../lib/recurring';
 import { emptyToUndefined, readMultipart } from '../lib/multipart';
 import { iso, isoOrNull } from '../lib/time';
 import { prepareAndStore, rollbackOnError, type StoredFile } from '../lib/uploads';
@@ -26,11 +33,19 @@ import { loadOrg } from './org';
 
 const idParam = (params: unknown) => uuidSchema.parse((params as { id: string }).id);
 
-export async function loadExpense(tx: Executor, id: string, includeDeleted = true): Promise<Expense | null> {
+const COUNTED = ['recorded', 'approved'];
+
+export function canReview(auth: AuthContext, e: { createdBy: string; paidBy: string; status: string }): boolean {
+  if (e.status !== 'submitted' || !hasPermission(auth, 'expense.approve')) return false;
+  if (auth.role.isSystem) return true;
+  return e.createdBy !== auth.userId && e.paidBy !== auth.userId;
+}
+
+export async function loadExpense(tx: Executor, id: string, includeDeleted = true, auth?: AuthContext): Promise<Expense | null> {
   const rows = await tx.execute<Record<string, unknown>>(sql`
     select e.*, e.amount::text as amount_text, e.exchange_rate::text as rate_text, e.amount_reporting::text as reporting_text,
            e.spent_on::text as spent_on_text,
-           g.name as grant_name, g.currency as reporting_currency, c.name as category_name,
+           g.name as grant_name, g.currency as reporting_currency, g.approval_enabled, c.name as category_name,
            pu.name as paid_by_name, cu.name as created_by_name, uu.name as updated_by_name, du.name as deleted_by_name,
            pm.name as payment_method_name
     from app.expenses e
@@ -50,6 +65,13 @@ export async function loadExpense(tx: Executor, id: string, includeDeleted = tru
     .from(expenseAttachments)
     .where(and(eq(expenseAttachments.expenseId, id), isNull(expenseAttachments.deletedAt)))
     .orderBy(asc(expenseAttachments.sortOrder), asc(expenseAttachments.createdAt));
+  const history = await tx.execute<Record<string, unknown>>(sql`
+    select a.id, a.decision, a.reason, u.name as reviewer_name, a.decided_at
+    from app.approvals a join app.users u on u.id = a.reviewer_id
+    where a.expense_id = ${id}
+    order by a.decided_at desc
+  `);
+  const status = r.status as Expense['status'];
   return {
     id: String(r.id),
     grantId: String(r.grant_id),
@@ -68,7 +90,7 @@ export async function loadExpense(tx: Executor, id: string, includeDeleted = tru
     paymentMethodId: (r.payment_method_id as string | null) ?? null,
     paymentMethodName: (r.payment_method_name as string | null) ?? null,
     description: (r.description as string | null) ?? null,
-    status: r.status as Expense['status'],
+    status,
     overrideReason: (r.override_reason as string | null) ?? null,
     createdBy: String(r.created_by),
     createdByName: String(r.created_by_name),
@@ -88,7 +110,36 @@ export async function loadExpense(tx: Executor, id: string, includeDeleted = tru
         createdAt: iso(a.createdAt),
       }),
     ),
+    approvalEnabled: Boolean(r.approval_enabled),
+    approvals: history.map(
+      (h): ApprovalEntry => ({
+        id: String(h.id),
+        decision: h.decision as ApprovalEntry['decision'],
+        reason: (h.reason as string | null) ?? null,
+        reviewerName: String(h.reviewer_name),
+        decidedAt: iso(h.decided_at),
+      }),
+    ),
+    canReview: auth ? canReview(auth, { createdBy: String(r.created_by), paidBy: String(r.paid_by), status }) : false,
   };
+}
+
+async function notifyApprovers(tx: Executor, auth: AuthContext, grant: GrantRow, e: { id: string; title: string; amount: string; currency: string; createdBy: string; paidBy: string }) {
+  const approvers = (await usersWithPermission(tx, grant.id, ['expense.approve'])).filter(
+    (id) => id !== e.createdBy && id !== e.paidBy,
+  );
+  const fallback = approvers.length ? approvers : await usersWithPermission(tx, grant.id, []);
+  await notify(tx, {
+    organizationId: auth.organizationId,
+    userIds: fallback,
+    type: 'expense.submitted',
+    message: `${auth.name} submitted ${e.title} (${formatMoney(e.amount, e.currency)}) on ${grant.name} for approval`,
+    entityType: 'expense',
+    entityId: e.id,
+    grantId: grant.id,
+    createdBy: auth.userId,
+    excludeUserId: auth.userId,
+  });
 }
 
 async function assertCategory(tx: Executor, categoryId: string, allowInactiveId?: string): Promise<void> {
@@ -186,7 +237,7 @@ async function findByIdempotency(app: FastifyInstance, req: FastifyRequest, key:
       .select({ id: expenses.id })
       .from(expenses)
       .where(and(eq(expenses.createdBy, req.auth.userId), eq(expenses.idempotencyKey, key)));
-    return existing ? loadExpense(tx, existing.id) : null;
+    return existing ? loadExpense(tx, existing.id, true, req.auth) : null;
   });
 }
 
@@ -227,7 +278,9 @@ export default async function expenseRoutes(app: FastifyInstance) {
         withOrg(db, req.auth.organizationId, async (tx) => {
           const grant = await getAccessibleGrant(tx, req.auth, input.grantId, { forUpdate: true });
           const { exchangeRate, amountReporting } = resolveRate(input.amount, input.currency, grant.currency, input.exchangeRate);
-          const override = await enforceFunds(tx, req.auth, grant.id, grant.currency, amountReporting, input.overrideReason);
+          const status = input.asDraft ? 'draft' : grant.approvalEnabled ? 'submitted' : 'recorded';
+          const override =
+            status === 'draft' ? null : await enforceFunds(tx, req.auth, grant.id, grant.currency, amountReporting, input.overrideReason);
           const paidBy = input.paidBy ?? req.auth.userId;
           await tx.insert(expenses).values({
             id: expenseId,
@@ -243,7 +296,7 @@ export default async function expenseRoutes(app: FastifyInstance) {
             paidBy,
             paymentMethodId: input.paymentMethodId ?? null,
             description: input.description ?? null,
-            status: 'recorded',
+            status,
             overrideReason: override,
             idempotencyKey: input.idempotencyKey,
             createdBy: req.auth.userId,
@@ -254,8 +307,9 @@ export default async function expenseRoutes(app: FastifyInstance) {
             entityType: 'expense',
             entityId: expenseId,
             grantId: grant.id,
-            summary: `${req.auth.name} added ${input.title} (${formatMoney(input.amount, input.currency)}) to ${grant.name}${stored.length ? ` with ${stored.length} receipt${stored.length > 1 ? 's' : ''}` : ' without a receipt'}`,
+            summary: `${req.auth.name} ${status === 'draft' ? 'saved a draft of' : status === 'submitted' ? 'submitted' : 'added'} ${input.title} (${formatMoney(input.amount, input.currency)}) ${status === 'submitted' ? 'for approval on' : 'to'} ${grant.name}${stored.length ? ` with ${stored.length} receipt${stored.length > 1 ? 's' : ''}` : ' without a receipt'}`,
             after: {
+              status,
               title: input.title,
               amount: input.amount,
               currency: input.currency,
@@ -276,7 +330,11 @@ export default async function expenseRoutes(app: FastifyInstance) {
               summary: `${req.auth.name} overrode the available funds warning: ${override}`,
             });
           }
-          return loadExpense(tx, expenseId);
+          if (input.recurringId) await advanceRecurring(tx, req.auth, input.recurringId, grant.id);
+          const record = { id: expenseId, title: input.title, amount: input.amount, currency: input.currency, createdBy: req.auth.userId, paidBy };
+          if (status === 'submitted') await notifyApprovers(tx, req.auth, grant, record);
+          if (status === 'recorded') await alertBudget(tx, req.auth, grant, input.categoryId);
+          return loadExpense(tx, expenseId, true, req.auth);
         }),
       );
       reply.status(201);
@@ -296,10 +354,11 @@ export default async function expenseRoutes(app: FastifyInstance) {
   app.get('/expenses/:id', async (req) => {
     const id = idParam(req.params);
     return withOrg(db, req.auth.organizationId, async (tx) => {
-      const e = await loadExpense(tx, id);
+      const e = await loadExpense(tx, id, true, req.auth);
       if (!e) throw notFound('Expense');
       await getAccessibleGrant(tx, req.auth, e.grantId);
       if (e.deletedAt && !hasPermission(req.auth, 'expense.restore')) throw notFound('Expense');
+      if (e.status === 'draft' && e.createdBy !== req.auth.userId) throw notFound('Expense');
       return e;
     });
   });
@@ -321,11 +380,17 @@ export default async function expenseRoutes(app: FastifyInstance) {
       const currency = input.currency ?? before.currency;
       const rateInput = input.exchangeRate ?? (currency === before.currency ? before.exchangeRate : undefined);
       const { exchangeRate, amountReporting } = resolveRate(amount, currency, grant.currency, rateInput);
+      if (before.status === 'draft' && before.createdBy !== req.auth.userId) throw notFound('Expense');
       let overrideReason = before.overrideReason;
-      if (gt(amountReporting, before.amountReporting)) {
+      if (COUNTED.includes(before.status) && gt(amountReporting, before.amountReporting)) {
         const override = await enforceFunds(tx, req.auth, grant.id, grant.currency, amountReporting, input.overrideReason, id);
         if (override) overrideReason = override;
       }
+      const material =
+        amountReporting !== before.amountReporting ||
+        (input.categoryId !== undefined && input.categoryId !== before.categoryId) ||
+        (input.paidBy !== undefined && input.paidBy !== before.paidBy);
+      const reopen = before.status === 'approved' && grant.approvalEnabled && material && !hasPermission(req.auth, 'expense.approve');
       const values = {
         ...Object.fromEntries(Object.entries(input).filter(([k, v]) => v !== undefined && k !== 'overrideReason')),
         amount,
@@ -333,9 +398,10 @@ export default async function expenseRoutes(app: FastifyInstance) {
         exchangeRate,
         amountReporting,
         overrideReason,
+        ...(reopen ? { status: 'submitted' } : {}),
       };
       const changes = diff(before as unknown as Record<string, unknown>, values);
-      if (!changes) return loadExpense(tx, id);
+      if (!changes) return loadExpense(tx, id, true, req.auth);
       await tx
         .update(expenses)
         .set({ ...values, updatedBy: req.auth.userId })
@@ -345,10 +411,13 @@ export default async function expenseRoutes(app: FastifyInstance) {
         entityType: 'expense',
         entityId: id,
         grantId: grant.id,
-        summary: `${req.auth.name} edited ${before.title}`,
+        summary: `${req.auth.name} edited ${before.title}${reopen ? ' and it was sent back for approval' : ''}`,
         ...changes,
       });
-      return loadExpense(tx, id);
+      const title = input.title ?? before.title;
+      if (reopen) await notifyApprovers(tx, req.auth, grant, { id, title, amount, currency, createdBy: before.createdBy, paidBy: input.paidBy ?? before.paidBy });
+      if (COUNTED.includes(before.status) && !reopen && material) await alertBudget(tx, req.auth, grant, input.categoryId ?? before.categoryId);
+      return loadExpense(tx, id, true, req.auth);
     });
   });
 
@@ -390,7 +459,7 @@ export default async function expenseRoutes(app: FastifyInstance) {
         grantId: row.grantId,
         summary: `${req.auth.name} restored ${row.title} on ${grant.name}`,
       });
-      return loadExpense(tx, id);
+      return loadExpense(tx, id, true, req.auth);
     });
   });
 
@@ -427,7 +496,7 @@ export default async function expenseRoutes(app: FastifyInstance) {
           summary: `${req.auth.name} added ${stored.length} receipt${stored.length > 1 ? 's' : ''} to ${row.title}`,
           after: { files: stored.map((s) => s.fileName) },
         });
-        return loadExpense(tx, id);
+        return loadExpense(tx, id, true, req.auth);
       }),
     );
     reply.status(201);
@@ -452,7 +521,134 @@ export default async function expenseRoutes(app: FastifyInstance) {
         grantId: e.grantId,
         summary: `${req.auth.name} removed the receipt ${a.fileName} from ${e.title}`,
       });
-      return loadExpense(tx, e.id);
+      return loadExpense(tx, e.id, true, req.auth);
+    });
+  });
+
+  app.post('/expenses/:id/submit', async (req) => {
+    const id = idParam(req.params);
+    const input = expenseSubmitSchema.parse(req.body ?? {});
+    return withOrg(db, req.auth.organizationId, async (tx) => {
+      const [row] = await tx.select().from(expenses).where(eq(expenses.id, id));
+      if (!row || row.deletedAt) throw notFound('Expense');
+      if (row.status === 'draft' && row.createdBy !== req.auth.userId) throw notFound('Expense');
+      const grant = await getAccessibleGrant(tx, req.auth, row.grantId, { forUpdate: true });
+      assertGrantWritable(grant);
+      if (!canEdit(req.auth, row)) throw forbidden('You can only submit your own expenses');
+      if (row.status !== 'draft' && row.status !== 'rejected') throw badRequest('Only drafts and rejected expenses can be submitted');
+      const next = grant.approvalEnabled ? 'submitted' : 'recorded';
+      const override = await enforceFunds(tx, req.auth, grant.id, grant.currency, row.amountReporting, input.overrideReason, id);
+      await tx
+        .update(expenses)
+        .set({ status: next, overrideReason: override ?? row.overrideReason, updatedBy: req.auth.userId })
+        .where(eq(expenses.id, id));
+      await logActivity(tx, req.auth, {
+        action: next === 'submitted' ? 'expense.submitted' : 'expense.recorded',
+        entityType: 'expense',
+        entityId: id,
+        grantId: grant.id,
+        summary: `${req.auth.name} ${next === 'submitted' ? 'submitted' : 'recorded'} ${row.title}${next === 'submitted' ? ' for approval' : ''}`,
+        before: { status: row.status },
+        after: { status: next, ...(override ? { overrideReason: override } : {}) },
+      });
+      if (next === 'submitted') await notifyApprovers(tx, req.auth, grant, row);
+      else await alertBudget(tx, req.auth, grant, row.categoryId);
+      return loadExpense(tx, id, true, req.auth);
+    });
+  });
+
+  app.post('/expenses/:id/review', async (req) => {
+    requirePermission(req.auth, 'expense.approve');
+    const id = idParam(req.params);
+    const input = approvalDecisionSchema.parse(req.body);
+    return withOrg(db, req.auth.organizationId, async (tx) => {
+      const [row] = await tx.select().from(expenses).where(eq(expenses.id, id));
+      if (!row || row.deletedAt) throw notFound('Expense');
+      const grant = await getAccessibleGrant(tx, req.auth, row.grantId, { forUpdate: true });
+      if (row.status !== 'submitted') throw badRequest('This expense is not waiting for approval');
+      if (!canReview(req.auth, row)) throw forbidden('You cannot approve an expense you recorded or paid yourself');
+      let override: string | null = null;
+      if (input.decision === 'approved') {
+        override = await enforceFunds(tx, req.auth, grant.id, grant.currency, row.amountReporting, input.overrideReason, id);
+      }
+      await tx.insert(approvals).values({
+        organizationId: req.auth.organizationId,
+        expenseId: id,
+        reviewerId: req.auth.userId,
+        decision: input.decision,
+        reason: input.reason ?? null,
+        createdBy: req.auth.userId,
+      });
+      await tx
+        .update(expenses)
+        .set({ status: input.decision, overrideReason: override ?? row.overrideReason, updatedBy: req.auth.userId })
+        .where(eq(expenses.id, id));
+      const verb = input.decision === 'approved' ? 'approved' : 'rejected';
+      await logActivity(tx, req.auth, {
+        action: `expense.${verb}`,
+        entityType: 'expense',
+        entityId: id,
+        grantId: grant.id,
+        summary: `${req.auth.name} ${verb} ${row.title} (${formatMoney(row.amount, row.currency)})${input.reason ? `: ${input.reason}` : ''}`,
+        before: { status: row.status },
+        after: { status: input.decision, reason: input.reason ?? null, ...(override ? { overrideReason: override } : {}) },
+      });
+      await notify(tx, {
+        organizationId: req.auth.organizationId,
+        userIds: [row.createdBy, row.paidBy],
+        type: input.decision === 'approved' ? 'expense.approved' : 'expense.rejected',
+        message: `${req.auth.name} ${verb} ${row.title} (${formatMoney(row.amount, row.currency)}) on ${grant.name}${input.reason ? `: ${input.reason}` : ''}`,
+        entityType: 'expense',
+        entityId: id,
+        grantId: grant.id,
+        createdBy: req.auth.userId,
+        excludeUserId: req.auth.userId,
+      });
+      if (input.decision === 'approved') await alertBudget(tx, req.auth, grant, row.categoryId);
+      return loadExpense(tx, id, true, req.auth);
+    });
+  });
+
+  app.get('/approvals', async (req): Promise<PendingApproval[]> => {
+    requirePermission(req.auth, 'expense.approve');
+    const grantId = (req.query as { grantId?: string }).grantId;
+    const scoped = grantId ? uuidSchema.parse(grantId) : null;
+    return withOrg(db, req.auth.organizationId, async (tx) => {
+      const rows = await tx.execute<Record<string, unknown>>(sql`
+        select e.id, e.grant_id, g.name as grant_name, e.title, e.amount::text as amount, e.currency,
+               e.amount_reporting::text as amount_reporting, g.currency as reporting_currency, c.name as category_name,
+               e.spent_on::text as spent_on, pu.name as paid_by_name, e.created_by, cu.name as created_by_name, e.paid_by,
+               (select count(*) from app.expense_attachments a where a.expense_id = e.id and a.deleted_at is null)::int as receipt_count,
+               e.updated_at
+        from app.expenses e
+        join app.grants g on g.id = e.grant_id
+        join app.categories c on c.id = e.category_id
+        join app.users pu on pu.id = e.paid_by
+        join app.users cu on cu.id = e.created_by
+        where e.status = 'submitted' and e.deleted_at is null and ${grantVisibleSql(req.auth, sql`e.grant_id`)}
+        ${scoped ? sql`and e.grant_id = ${scoped}` : sql``}
+        order by e.updated_at asc
+        limit 200
+      `);
+      return rows
+        .filter((r) => canReview(req.auth, { createdBy: String(r.created_by), paidBy: String(r.paid_by), status: 'submitted' }))
+        .map((r) => ({
+          id: String(r.id),
+          grantId: String(r.grant_id),
+          grantName: String(r.grant_name),
+          title: String(r.title),
+          amount: String(r.amount),
+          currency: String(r.currency),
+          amountReporting: String(r.amount_reporting),
+          reportingCurrency: String(r.reporting_currency),
+          categoryName: String(r.category_name),
+          spentOn: String(r.spent_on),
+          paidByName: String(r.paid_by_name),
+          createdBy: String(r.created_by),
+          createdByName: String(r.created_by_name),
+          receiptCount: Number(r.receipt_count),
+          submittedAt: iso(r.updated_at),
+        }));
     });
   });
 

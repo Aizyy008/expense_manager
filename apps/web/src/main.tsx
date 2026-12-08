@@ -9,6 +9,14 @@ import { App } from './App';
 import { ApiError } from './lib/api';
 import { AuthProvider } from './lib/auth';
 import { GrantScopeProvider } from './lib/grant-scope';
+import { initTheme, useTheme } from './lib/theme';
+
+initTheme();
+
+function ThemedToaster() {
+  const { resolved } = useTheme();
+  return <Toaster position="top-center" theme={resolved} richColors closeButton toastOptions={{ style: { fontFamily: 'inherit' } }} />;
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -28,7 +36,7 @@ createRoot(document.getElementById('root')!).render(
         <AuthProvider>
           <GrantScopeProvider>
             <App />
-            <Toaster position="top-center" richColors closeButton toastOptions={{ style: { fontFamily: 'inherit' } }} />
+            <ThemedToaster />
           </GrantScopeProvider>
         </AuthProvider>
       </BrowserRouter>

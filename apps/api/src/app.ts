@@ -8,6 +8,7 @@ import { ZodError } from 'zod';
 import { MAX_FILES_PER_EXPENSE, MAX_UPLOAD_BYTES } from '@grantly/shared';
 import { effectivePermissions } from './lib/access';
 import type { AuthContext, Deps } from './lib/context';
+import { ReportJobs } from './lib/report-jobs';
 import { AppError, forbidden, unauthorized } from './lib/errors';
 import { registerRoutes } from './modules/routes';
 
@@ -73,6 +74,10 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
   });
 
   app.decorate('deps', deps);
+  const reports = new ReportJobs({ db: deps.db, storage: deps.storage, log: app.log, dir: deps.env.REPORT_DIR });
+  app.decorate('reports', reports);
+  app.addHook('onReady', () => reports.start());
+  app.addHook('onClose', async () => reports.stop());
   app.decorateRequest('auth', undefined as unknown as AuthContext);
 
   await app.register(helmet, {

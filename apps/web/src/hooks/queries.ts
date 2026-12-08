@@ -5,11 +5,15 @@ import type {
   CurrencyItem,
   Expense,
   FundingRow,
+  GrantBudget,
   GrantListItem,
   Member,
+  NotificationList,
   OrgSettings,
   Paged,
   PaymentMethodItem,
+  PendingApproval,
+  RecurringItem,
   ReportExportRecord,
   Role,
   Summary,
@@ -37,9 +41,27 @@ export const keys = {
   usage: ['usage'] as const,
   org: ['org'] as const,
   exports: ['exports'] as const,
+  approvals: (grantId: string | null) => ['approvals', grantId ?? 'all'] as const,
+  budgets: (grantId: string) => ['budgets', grantId] as const,
+  recurring: (grantId: string | null) => ['recurring', grantId ?? 'all'] as const,
+  notifications: ['notifications'] as const,
 };
 
-export const financialKeys = [['grants'], ['summary'], ['funding'], ['transactions'], ['activity'], ['expense'], ['transfer'], ['usage'], ['rates']];
+export const financialKeys = [
+  ['grants'],
+  ['summary'],
+  ['funding'],
+  ['transactions'],
+  ['activity'],
+  ['expense'],
+  ['transfer'],
+  ['usage'],
+  ['rates'],
+  ['approvals'],
+  ['budgets'],
+  ['recurring'],
+  ['notifications'],
+];
 
 export const useGrants = () => useQuery({ queryKey: keys.grants, queryFn: () => api.get<GrantListItem[]>('/grants') });
 export const useGrant = (id: string | undefined) =>
@@ -71,4 +93,32 @@ export const useActivity = (q: Record<string, string | number | undefined>, enab
 export const useUsage = () => useQuery({ queryKey: keys.usage, queryFn: () => api.get<Usage>('/settings/usage'), staleTime: 60_000 });
 export const useOrg = () => useQuery({ queryKey: keys.org, queryFn: () => api.get<OrgSettings>('/settings/organization') });
 export const useExports = (enabled: boolean) =>
-  useQuery({ queryKey: keys.exports, queryFn: () => api.get<ReportExportRecord[]>('/reports/exports'), enabled });
+  useQuery({
+    queryKey: keys.exports,
+    queryFn: () => api.get<ReportExportRecord[]>('/reports/exports'),
+    enabled,
+    refetchInterval: (query) =>
+      query.state.data?.some((r) => r.status === 'pending' || r.status === 'running') ? 1500 : false,
+  });
+export const useApprovals = (grantId: string | null, enabled: boolean) =>
+  useQuery({
+    queryKey: keys.approvals(grantId),
+    queryFn: () => api.get<PendingApproval[]>('/approvals', { grantId: grantId ?? undefined }),
+    enabled,
+  });
+export const useBudgets = (grantId: string | undefined) =>
+  useQuery({ queryKey: keys.budgets(grantId ?? ''), queryFn: () => api.get<GrantBudget>(`/grants/${grantId}/budgets`), enabled: Boolean(grantId) });
+export const useRecurring = (grantId: string | null, options: { due?: boolean; enabled?: boolean } = {}) =>
+  useQuery({
+    queryKey: [...keys.recurring(grantId), options.due ? 'due' : 'all'],
+    queryFn: () => api.get<RecurringItem[]>('/recurring', { grantId: grantId ?? undefined, due: options.due ? 'true' : undefined }),
+    enabled: options.enabled ?? true,
+  });
+export const useNotifications = () =>
+  useQuery({
+    queryKey: keys.notifications,
+    queryFn: () => api.get<NotificationList>('/notifications'),
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+  });

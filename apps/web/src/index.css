@@ -18,8 +18,33 @@
   --color-danger-soft: #fee2e2;
   --color-success: #047857;
   --color-success-soft: #d1fae5;
+  --color-on-accent: #ffffff;
+  --color-scrim: #0b0f14;
   --radius-card: 16px;
   --radius-control: 12px;
+}
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --color-page: #0b0f14;
+  --color-card: #141a21;
+  --color-ink: #e6e9ee;
+  --color-muted: #9aa4b2;
+  --color-subtle: #6b7684;
+  --color-line: #252d38;
+  --color-line-strong: #364150;
+  --color-accent: #2dd4bf;
+  --color-accent-hover: #5eead4;
+  --color-accent-soft: #10302d;
+  --color-on-accent: #042f2b;
+  --color-warn: #fbbf24;
+  --color-warn-soft: #33270b;
+  --color-danger: #f87171;
+  --color-danger-soft: #3a1515;
+  --color-success: #34d399;
+  --color-success-soft: #0d2e23;
 }
 
 @layer base {
@@ -31,6 +56,9 @@
     @apply bg-page text-ink font-sans antialiased;
     font-size: 16px;
     line-height: 1.5;
+  }
+  input[type='date']::-webkit-calendar-picker-indicator {
+    opacity: 0.7;
   }
   :focus-visible {
     outline: 2px solid var(--color-accent);

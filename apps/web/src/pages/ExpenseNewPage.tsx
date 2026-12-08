@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, ClipboardCheck, CloudOff, FileClock } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
@@ -7,12 +7,13 @@ import { expenseCreateSchema, type Expense } from '@grantly/shared';
 import { ReceiptPicker, type PickedFile } from '@/features/ReceiptPicker';
 import { RateField } from '@/features/RateField';
 import { Alert, Button, ButtonLink, Card, EmptyState, ErrorState, Field, Input, LoadingBlock, PageHeader, Select, Textarea, cn } from '@/components/ui';
-import { useCategories, useCurrencies, useGrants, usePaymentMethods, useRates, useTeam } from '@/hooks/queries';
+import { useBudgets, useCategories, useCurrencies, useGrants, usePaymentMethods, useRates, useRecurring, useTeam } from '@/hooks/queries';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { todayIso } from '@/lib/format';
+import { formatDate, formatMoney, todayIso } from '@/lib/format';
 import { lastUsed, useGrantScope } from '@/lib/grant-scope';
 import { invalidateFinancial } from '@/lib/invalidate';
+import { enqueueExpense, isNetworkError } from '@/lib/offline-queue';
 
 type Errors = Partial<Record<string, string>>;
 
@@ -44,11 +45,31 @@ export function ExpenseNewPage() {
   const [funds, setFunds] = useState<{ message: string; canOverride: boolean } | null>(null);
   const [overrideReason, setOverrideReason] = useState('');
   const [saved, setSaved] = useState<Expense | null>(null);
+  const [queued, setQueued] = useState<{ title: string; grantName: string } | null>(null);
+  const [asDraft, setAsDraft] = useState(false);
+  const recurringId = params.get('recurring');
+  const prefilled = useRef(false);
   const idempotencyKey = useRef(crypto.randomUUID());
   const amountRef = useRef<HTMLInputElement>(null);
 
   const grant = writable.find((g) => g.id === grantId);
   const rates = useRates(grantId || undefined);
+  const budgets = useBudgets(grantId || undefined);
+  const reminders = useRecurring(null, { enabled: Boolean(recurringId) });
+  const reminder = recurringId ? reminders.data?.find((r) => r.id === recurringId && r.isActive) : undefined;
+  const budgetLine = budgets.data?.lines.find((l) => l.categoryId === categoryId && l.planned !== null);
+
+  useEffect(() => {
+    if (!reminder || prefilled.current) return;
+    prefilled.current = true;
+    setGrantId(reminder.grantId);
+    setTitle(reminder.title);
+    setAmount(reminder.amount);
+    setCategoryId(reminder.categoryId);
+    if (reminder.paymentMethodId) setPaymentMethodId(reminder.paymentMethodId);
+    if (reminder.description) setDescription(reminder.description);
+    setTimeout(() => setCurrency(reminder.currency), 0);
+  }, [reminder]);
 
   useEffect(() => {
     if (grantId || !writable.length) return;
@@ -91,7 +112,7 @@ export function ExpenseNewPage() {
   const chipIds = new Set(chips.map((c) => c.id));
 
   const mutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (draft: boolean) => {
       const fd = new FormData();
       const fields: Record<string, string> = {
         grantId,
@@ -107,15 +128,39 @@ export function ExpenseNewPage() {
       if (paymentMethodId) fields.paymentMethodId = paymentMethodId;
       if (description.trim()) fields.description = description.trim();
       if (overrideReason.trim()) fields.overrideReason = overrideReason.trim();
+      if (draft) fields.asDraft = 'true';
+      if (reminder && !draft) fields.recurringId = reminder.id;
       for (const [k, v] of Object.entries(fields)) fd.append(k, v);
       for (const f of files) fd.append('receipts', f.file, f.file.name);
-      return api.form<Expense>('/expenses', fd);
+      try {
+        return await api.form<Expense>('/expenses', fd);
+      } catch (err) {
+        if (isNetworkError(err) && me && !reminder) {
+          await enqueueExpense({
+            id: idempotencyKey.current,
+            ownerId: me.id,
+            fields,
+            files: files.map((f) => ({ name: f.file.name, type: f.file.type, blob: f.file })),
+            summary: { title, amount, currency, grantName: grant?.name ?? '' },
+          });
+          return null;
+        }
+        throw err;
+      }
     },
     onSuccess: (expense) => {
+      if (!expense) {
+        lastUsed.remember(grantId, categoryId);
+        toast.warning('No connection. The expense is saved on this device and uploads automatically.');
+        setQueued({ title, grantName: grant?.name ?? '' });
+        return;
+      }
       lastUsed.remember(expense.grantId, expense.categoryId);
       invalidateFinancial(qc);
       void qc.invalidateQueries({ queryKey: ['categories'] });
-      toast.success(expense.attachments.length ? 'Expense saved with receipts' : 'Expense saved. Remember to add the receipt.');
+      if (expense.status === 'draft') toast.success('Draft saved. Only you can see it.');
+      else if (expense.status === 'submitted') toast.success('Sent for approval');
+      else toast.success(expense.attachments.length ? 'Expense saved with receipts' : 'Expense saved. Remember to add the receipt.');
       setSaved(expense);
     },
     onError: (err) => {
@@ -128,9 +173,10 @@ export function ExpenseNewPage() {
     },
   });
 
-  const submit = (e: React.FormEvent) => {
+  const submit = (e: React.FormEvent, draft = false) => {
     e.preventDefault();
     if (mutation.isPending) return;
+    setAsDraft(draft);
     const parsed = expenseCreateSchema.safeParse({
       grantId,
       title,
@@ -147,18 +193,21 @@ export function ExpenseNewPage() {
     if (!grantId) next.grantId = 'Please choose a grant';
     if (!categoryId) next.categoryId = 'Please choose a category';
     if (grant && currency !== grant.currency && !(Number(rate) > 0)) next.exchangeRate = `Please enter how many ${currency} equal 1 ${grant.currency}`;
-    if (funds && funds.canOverride && overrideReason.trim().length < 3) next.overrideReason = 'Please give a reason for the override';
+    if (!draft && funds && funds.canOverride && overrideReason.trim().length < 3) next.overrideReason = 'Please give a reason for the override';
     setErrors(next);
     if (Object.keys(next).length) {
       if (next.amount) amountRef.current?.focus();
       return;
     }
-    mutation.mutate();
+    mutation.mutate(draft);
   };
 
   const reset = () => {
     for (const f of files) if (f.preview) URL.revokeObjectURL(f.preview);
     setSaved(null);
+    setQueued(null);
+    setAsDraft(false);
+    if (recurringId) navigate('/expenses/new', { replace: true });
     setAmount('');
     setTitle('');
     setDescription('');
@@ -192,16 +241,39 @@ export function ExpenseNewPage() {
     );
   }
 
-  if (saved) {
+  if (queued) {
     return (
       <div className="mx-auto max-w-xl">
         <Card className="p-6 text-center sm:p-8">
-          <CheckCircle2 className="mx-auto h-12 w-12 text-success" aria-hidden />
-          <h1 className="mt-3 text-xl font-semibold">Expense saved</h1>
+          <CloudOff className="mx-auto h-12 w-12 text-warn" aria-hidden />
+          <h1 className="mt-3 text-xl font-semibold">Saved on this device</h1>
+          <p className="mt-1 text-muted">
+            {queued.title} · {queued.grantName}
+          </p>
+          <p className="mt-3 text-sm text-muted">There is no connection right now. It uploads automatically when you are back online. You can see it under Pending upload on the home screen.</p>
+          <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
+            <Button onClick={reset}>Add another expense</Button>
+            <Button variant="outline" onClick={() => navigate('/')}>Go home</Button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
+  if (saved) {
+    const icon =
+      saved.status === 'draft' ? <FileClock className="mx-auto h-12 w-12 text-muted" aria-hidden /> : saved.status === 'submitted' ? <ClipboardCheck className="mx-auto h-12 w-12 text-warn" aria-hidden /> : <CheckCircle2 className="mx-auto h-12 w-12 text-success" aria-hidden />;
+    return (
+      <div className="mx-auto max-w-xl">
+        <Card className="p-6 text-center sm:p-8">
+          {icon}
+          <h1 className="mt-3 text-xl font-semibold">{saved.status === 'draft' ? 'Draft saved' : saved.status === 'submitted' ? 'Sent for approval' : 'Expense saved'}</h1>
           <p className="mt-1 text-muted">
             {saved.title} · {saved.grantName}
           </p>
-          {saved.attachments.length === 0 && (
+          {saved.status === 'draft' && <p className="mt-3 text-sm text-muted">Only you can see it. Open it later and choose Submit when it is complete.</p>}
+          {saved.status === 'submitted' && <p className="mt-3 text-sm text-muted">It counts against the balance once a reviewer approves it.</p>}
+          {saved.attachments.length === 0 && saved.status !== 'draft' && (
             <div className="mt-4 text-left">
               <Alert tone="warn" title="No receipt attached">
                 This expense is flagged until a receipt is added. You can add it from the expense page.
@@ -224,6 +296,13 @@ export function ExpenseNewPage() {
   return (
     <div className="mx-auto max-w-2xl">
       <PageHeader title="Add expense" subtitle="Record what was spent and attach the receipt in one step." />
+      {reminder && (
+        <div className="mb-4">
+          <Alert tone="accent" title={`Recording ${reminder.title}`}>
+            Filled in from the recurring reminder due {formatDate(reminder.nextDueOn)}. Saving moves the reminder to its next date.
+          </Alert>
+        </div>
+      )}
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
         <Card className="p-4 sm:p-6">
           <label htmlFor="amount" className="text-sm font-medium text-muted">
@@ -271,7 +350,12 @@ export function ExpenseNewPage() {
         </Card>
 
         <Card className="flex flex-col gap-4 p-4 sm:p-6">
-          <Field label="Grant" required error={errors.grantId} hint={grant ? `Reports in ${grant.currency}. Spending usually in ${grant.spendingCurrency}.` : undefined}>
+          <Field
+            label="Grant"
+            required
+            error={errors.grantId}
+            hint={grant ? `Reports in ${grant.currency}. Spending usually in ${grant.spendingCurrency}.${grant.approvalEnabled ? ' Expenses on this grant need approval.' : ''}` : undefined}
+          >
             {(id, d) => (
               <Select id={id} aria-describedby={d} value={grantId} onChange={(e) => setGrantId(e.target.value)} invalid={!!errors.grantId} className="font-medium">
                 <option value="">Choose a grant</option>
@@ -299,7 +383,7 @@ export function ExpenseNewPage() {
                   onClick={() => setCategoryId(c.id)}
                   className={cn(
                     'h-10 rounded-full border px-4 text-sm font-medium transition-colors',
-                    categoryId === c.id ? 'border-accent bg-accent text-white' : 'border-line bg-card text-ink hover:border-accent/50',
+                    categoryId === c.id ? 'border-accent bg-accent text-on-accent' : 'border-line bg-card text-ink hover:border-accent/50',
                   )}
                 >
                   {c.name}
@@ -311,7 +395,7 @@ export function ExpenseNewPage() {
                 onChange={(e) => e.target.value && setCategoryId(e.target.value)}
                 className={cn(
                   'h-10 max-w-44 rounded-full border px-4 text-sm font-medium focus:outline-none',
-                  categoryId && !chipIds.has(categoryId) ? 'border-accent bg-accent text-white' : 'border-line bg-card text-ink',
+                  categoryId && !chipIds.has(categoryId) ? 'border-accent bg-accent text-on-accent' : 'border-line bg-card text-ink',
                 )}
               >
                 <option value="">More…</option>
@@ -327,6 +411,13 @@ export function ExpenseNewPage() {
             {errors.categoryId && (
               <p className="mt-1.5 text-sm text-danger" role="alert">
                 {errors.categoryId}
+              </p>
+            )}
+            {budgetLine && grant && (
+              <p className={cn('num mt-1.5 text-sm', budgetLine.level === 'ok' ? 'text-muted' : budgetLine.level === 'warning' ? 'text-warn' : 'text-danger')}>
+                {Number(budgetLine.remaining) >= 0
+                  ? `${budgetLine.categoryName} budget: ${formatMoney(budgetLine.remaining!, grant.currency)} left of ${formatMoney(budgetLine.planned!, grant.currency)}`
+                  : `${budgetLine.categoryName} is already ${formatMoney(Math.abs(Number(budgetLine.remaining)), grant.currency)} over its budget`}
               </p>
             )}
           </fieldset>
@@ -372,6 +463,15 @@ export function ExpenseNewPage() {
           </details>
         </Card>
 
+        <button
+          type="button"
+          onClick={(e) => submit(e, true)}
+          disabled={mutation.isPending}
+          className="h-11 rounded-control text-sm font-medium text-accent hover:underline sm:hidden"
+        >
+          Save as draft instead
+        </button>
+
         {funds && (
           <Card className="flex flex-col gap-3 border-warn/40 p-4 sm:p-6">
             <Alert tone="warn" title="Not enough funds in this grant">
@@ -389,8 +489,21 @@ export function ExpenseNewPage() {
           <Link to="/" className="inline-flex h-12 items-center justify-center rounded-control px-4 font-medium text-muted hover:bg-page">
             Cancel
           </Link>
-          <Button type="submit" size="lg" className="flex-1" loading={mutation.isPending} disabled={funds !== null && !funds.canOverride}>
-            {mutation.isPending ? (files.length ? 'Uploading receipts…' : 'Saving…') : funds?.canOverride ? 'Save with override' : 'Save expense'}
+          <span className="hidden sm:flex">
+            <Button variant="outline" size="lg" onClick={(e) => submit(e, true)} disabled={mutation.isPending}>
+              Save draft
+            </Button>
+          </span>
+          <Button type="submit" size="lg" className="flex-1" loading={mutation.isPending && !asDraft} disabled={(funds !== null && !funds.canOverride) || (mutation.isPending && asDraft)}>
+            {mutation.isPending && !asDraft
+              ? files.length
+                ? 'Uploading receipts…'
+                : 'Saving…'
+              : funds?.canOverride
+                ? 'Save with override'
+                : grant?.approvalEnabled
+                  ? 'Submit for approval'
+                  : 'Save expense'}
           </Button>
         </div>
       </form>

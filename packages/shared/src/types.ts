@@ -1,4 +1,4 @@
-import type { ExpenseStatus, GrantStatus, GrantVisibility, TransactionType } from './enums';
+import type { ExpenseStatus, GrantStatus, GrantVisibility, NotificationType, RecurringFrequency, ReportFormat, TransactionType } from './enums';
 import type { Permission } from './permissions';
 
 export type Currency = string;
@@ -122,6 +122,8 @@ export interface Summary {
   otherCurrencies: { currency: Currency; totals: Totals }[];
   activeGrants: number;
   missingReceipts: number;
+  pendingApprovals: number;
+  dueReminders: number;
   byCategory: CategoryTotal[];
   holdings: MemberHolding[];
   recent: TransactionRow[];
@@ -171,6 +173,7 @@ export interface TransactionRow {
   personName: string | null;
   createdByName: string;
   receiptCount: number;
+  status: ExpenseStatus | null;
   deletedAt: string | null;
   createdAt: string;
 }
@@ -210,6 +213,9 @@ export interface Expense {
   deletedAt: string | null;
   deletedByName: string | null;
   attachments: Attachment[];
+  approvalEnabled: boolean;
+  approvals: ApprovalEntry[];
+  canReview: boolean;
 }
 
 export interface Transfer {
@@ -256,13 +262,104 @@ export interface Usage {
 
 export interface ReportExportRecord {
   id: string;
-  grantId: string;
-  grantName: string;
-  status: 'pending' | 'completed' | 'failed';
+  scope: 'grant' | 'all';
+  grantId: string | null;
+  grantName: string | null;
+  format: ReportFormat;
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'expired';
+  progress: number;
+  fileName: string | null;
+  sizeBytes: number | null;
+  warnings: number;
   requestedByName: string;
   filters: Record<string, unknown>;
   errorMessage: string | null;
   createdAt: string;
+  completedAt: string | null;
+}
+
+export interface ApprovalEntry {
+  id: string;
+  decision: 'approved' | 'rejected';
+  reason: string | null;
+  reviewerName: string;
+  decidedAt: string;
+}
+
+export interface BudgetLine {
+  categoryId: string;
+  categoryName: string;
+  isActive: boolean;
+  planned: string | null;
+  actual: string;
+  pending: string;
+  remaining: string | null;
+  utilization: number | null;
+  level: 'none' | 'ok' | 'warning' | 'critical' | 'over';
+}
+
+export interface GrantBudget {
+  grantId: string;
+  currency: Currency;
+  warnPercent: number;
+  criticalPercent: number;
+  totalPlanned: string;
+  totalActual: string;
+  unbudgetedActual: string;
+  lines: BudgetLine[];
+}
+
+export interface RecurringItem {
+  id: string;
+  grantId: string;
+  grantName: string;
+  title: string;
+  amount: string;
+  currency: Currency;
+  categoryId: string;
+  categoryName: string;
+  paymentMethodId: string | null;
+  paymentMethodName: string | null;
+  description: string | null;
+  frequency: RecurringFrequency;
+  nextDueOn: string;
+  isActive: boolean;
+  isDue: boolean;
+  createdByName: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  type: NotificationType;
+  message: string;
+  entityType: string | null;
+  entityId: string | null;
+  grantId: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface NotificationList {
+  items: NotificationItem[];
+  unread: number;
+}
+
+export interface PendingApproval {
+  id: string;
+  grantId: string;
+  grantName: string;
+  title: string;
+  amount: string;
+  currency: Currency;
+  amountReporting: string;
+  reportingCurrency: Currency;
+  categoryName: string;
+  spentOn: string;
+  paidByName: string;
+  createdBy: string;
+  createdByName: string;
+  receiptCount: number;
+  submittedAt: string;
 }
 
 export interface ApiErrorBody {

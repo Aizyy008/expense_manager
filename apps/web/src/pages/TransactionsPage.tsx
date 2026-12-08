@@ -1,3 +1,4 @@
+import { PendingUploads } from '@/features/PendingUploads';
 import { Filter, Search, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -121,7 +122,7 @@ export function TransactionsPage() {
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
             {can('expense.restore') ? (
               <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
-                <input type="checkbox" className="h-5 w-5 accent-[#0F766E]" checked={params.get('deleted') === 'true'} onChange={(e) => setFilter('deleted', e.target.checked ? 'true' : '')} />
+                <input type="checkbox" className="h-5 w-5 accent-accent" checked={params.get('deleted') === 'true'} onChange={(e) => setFilter('deleted', e.target.checked ? 'true' : '')} />
                 Show deleted records only
               </label>
             ) : <span />}
@@ -129,6 +130,9 @@ export function TransactionsPage() {
           </div>
         </Card>
       )}
+      <div className="mb-4 empty:hidden">
+        <PendingUploads />
+      </div>
       <Card>
         {tx.isLoading ? (
           <LoadingBlock rows={6} />

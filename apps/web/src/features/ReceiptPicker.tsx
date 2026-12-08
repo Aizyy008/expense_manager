@@ -136,7 +136,7 @@ export function ReceiptPicker({
                 <button
                   type="button"
                   onClick={() => remove(f.key)}
-                  className="absolute top-1 right-1 flex h-8 w-8 items-center justify-center rounded-full bg-ink/70 text-white hover:bg-ink"
+                  className="absolute top-1 right-1 flex h-8 w-8 items-center justify-center rounded-full bg-scrim/70 text-white hover:bg-scrim"
                   aria-label={`Remove ${f.file.name}`}
                 >
                   <X className="h-4 w-4" aria-hidden />

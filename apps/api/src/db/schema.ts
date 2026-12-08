@@ -244,13 +244,76 @@ export const activityLogs = app.table('activity_logs', {
 export const reportExports = app.table('report_exports', {
   id: uuid('id').primaryKey().defaultRandom(),
   organizationId: uuid('organization_id').notNull(),
-  grantId: uuid('grant_id').notNull(),
+  grantId: uuid('grant_id'),
+  scope: text('scope').notNull(),
   requestedBy: uuid('requested_by').notNull(),
   format: text('format').notNull(),
   filtersJson: jsonb('filters_json').notNull(),
   status: text('status').notNull(),
+  progress: integer('progress').notNull().default(0),
   filePath: text('file_path'),
+  fileName: text('file_name'),
+  sizeBytes: bigint('size_bytes', { mode: 'number' }),
+  warnings: integer('warnings').notNull().default(0),
   errorMessage: text('error_message'),
+  completedAt: ts('completed_at'),
+  createdBy: uuid('created_by'),
+  ...base,
+});
+
+export const budgets = app.table('budgets', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organizationId: uuid('organization_id').notNull(),
+  grantId: uuid('grant_id').notNull(),
+  categoryId: uuid('category_id').notNull(),
+  plannedAmount: money('planned_amount').notNull(),
+  createdBy: uuid('created_by'),
+  updatedBy: uuid('updated_by'),
+  ...base,
+});
+
+export const approvals = app.table('approvals', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organizationId: uuid('organization_id').notNull(),
+  expenseId: uuid('expense_id').notNull(),
+  reviewerId: uuid('reviewer_id').notNull(),
+  decision: text('decision').notNull(),
+  reason: text('reason'),
+  decidedAt: ts('decided_at').notNull().defaultNow(),
+  createdBy: uuid('created_by'),
+  ...base,
+});
+
+export const recurringExpenses = app.table('recurring_expenses', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organizationId: uuid('organization_id').notNull(),
+  grantId: uuid('grant_id').notNull(),
+  categoryId: uuid('category_id').notNull(),
+  title: text('title').notNull(),
+  amount: money('amount').notNull(),
+  currency: char('currency', { length: 3 }).notNull(),
+  paymentMethodId: uuid('payment_method_id'),
+  description: text('description'),
+  frequency: text('frequency').notNull(),
+  nextDueOn: date('next_due_on', { mode: 'string' }).notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+  lastNotifiedOn: date('last_notified_on', { mode: 'string' }),
+  createdBy: uuid('created_by').notNull(),
+  updatedBy: uuid('updated_by'),
+  ...base,
+});
+
+export const notifications = app.table('notifications', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organizationId: uuid('organization_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  type: text('type').notNull(),
+  message: text('message').notNull(),
+  entityType: text('entity_type'),
+  entityId: uuid('entity_id'),
+  grantId: uuid('grant_id'),
+  dedupeKey: text('dedupe_key'),
+  readAt: ts('read_at'),
   createdBy: uuid('created_by'),
   ...base,
 });

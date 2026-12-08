@@ -8,7 +8,7 @@ let owner: Record<string, string>;
 let memberId: string;
 let viewerId: string;
 
-async function createGrant(name: string, approved = '10000.00') {
+async function createGrant(name: string, approved = '10000.00', extra: Record<string, unknown> = {}) {
   const res = await ctx.app.inject({
     method: 'POST',
     url: '/grants',
@@ -23,6 +23,7 @@ async function createGrant(name: string, approved = '10000.00') {
       endDate: '2027-12-31',
       status: 'active',
       visibility: 'all',
+      ...extra,
     },
   });
   expect(res.statusCode, res.body).toBe(201);
@@ -43,7 +44,19 @@ async function fund(grantId: string, amount: string, currency = 'USD', exchangeR
 async function addExpense(
   grantId: string,
   amount: string,
-  options: { user?: Record<string, string>; currency?: string; rate?: string; key?: string; files?: Buffer[]; override?: string; paidBy?: string } = {},
+  options: {
+    user?: Record<string, string>;
+    currency?: string;
+    rate?: string;
+    key?: string;
+    files?: Buffer[];
+    override?: string;
+    paidBy?: string;
+    draft?: boolean;
+    title?: string;
+    category?: string;
+    recurringId?: string;
+  } = {},
 ) {
   return ctx.app.inject({
     method: 'POST',
@@ -52,12 +65,14 @@ async function addExpense(
     payload: form(
       {
         grantId,
-        title: 'Test expense',
+        title: options.title ?? 'Test expense',
         amount,
         currency: options.currency ?? 'USD',
         ...(options.rate ? { exchangeRate: options.rate } : {}),
-        categoryId: ctx.categories['Hardware']!,
+        categoryId: ctx.categories[options.category ?? 'Hardware']!,
         spentOn: today(),
+        ...(options.draft ? { asDraft: 'true' } : {}),
+        ...(options.recurringId ? { recurringId: options.recurringId } : {}),
         idempotencyKey: options.key ?? randomUUID(),
         ...(options.override ? { overrideReason: options.override } : {}),
         ...(options.paidBy ? { paidBy: options.paidBy } : {}),
@@ -65,6 +80,24 @@ async function addExpense(
       (options.files ?? []).map((body, i) => ({ name: `receipt-${i}.jpg`, body, type: 'image/jpeg' })),
     ),
   });
+}
+
+async function exportReport(payload: Record<string, unknown>, user = owner) {
+  const res = await ctx.app.inject({ method: 'POST', url: '/reports/export', headers: user, payload });
+  expect(res.statusCode, res.body).toBe(202);
+  const id = res.json().id as string;
+  for (let i = 0; i < 100; i++) {
+    const rec = (await ctx.app.inject({ method: 'GET', url: `/reports/exports/${id}`, headers: user })).json();
+    if (rec.status === 'completed' || rec.status === 'failed') return rec;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error('Report did not finish');
+}
+
+async function download(id: string, user = owner) {
+  const res = await ctx.app.inject({ method: 'GET', url: `/reports/exports/${id}/download`, headers: user });
+  expect(res.statusCode, res.body).toBe(200);
+  return res;
 }
 
 async function totals(grantId: string) {
@@ -240,20 +273,22 @@ describe('TRD section 18 financial rules', () => {
     await fund(g, '1000.00');
     const withReceipt = (await addExpense(g, '40.00', { files: [await jpeg(1200, 1600)] })).json();
     await addExpense(g, '60.00');
-    const res = await ctx.app.inject({ method: 'POST', url: '/reports/export', headers: owner, payload: { grantId: g, format: 'pdf' } });
-    expect(res.statusCode, res.body).toBe(200);
+    const done = await exportReport({ grantId: g, format: 'pdf' });
+    expect(done.status).toBe('completed');
+    expect(done.warnings).toBe(0);
+    const res = await download(done.id);
     expect(res.headers['content-type']).toBe('application/pdf');
     expect(res.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
-    expect(res.headers['x-report-warnings']).toBe('0');
     const preview = await ctx.app.inject({ method: 'POST', url: '/reports/preview', headers: owner, payload: { grantId: g } });
     expect(preview.json()).toMatchObject({ expenseCount: 2, receiptCount: 1, missingReceipts: 1 });
     ctx.storage.failDownloads.add([...ctx.storage.objects.keys()].find((k) => k.includes(withReceipt.id))!);
-    const broken = await ctx.app.inject({ method: 'POST', url: '/reports/export', headers: owner, payload: { grantId: g, format: 'pdf' } });
-    expect(broken.statusCode).toBe(200);
-    expect(broken.headers['x-report-warnings']).toBe('1');
-    const [rec] = await ctx.sql`select status, error_message from app.report_exports where grant_id = ${g} order by created_at desc limit 1`;
-    expect(rec!.status).toBe('completed');
-    expect(rec!.error_message).toContain('Receipts not loaded');
+    const broken = await exportReport({ grantId: g, format: 'pdf' });
+    expect(broken.status).toBe('completed');
+    expect(broken.warnings).toBe(1);
+    expect(broken.errorMessage).toContain('Receipts not loaded');
+    ctx.storage.failDownloads.clear();
+    const notes = (await ctx.app.inject({ method: 'GET', url: '/notifications', headers: owner })).json();
+    expect(notes.items.some((n: { type: string }) => n.type === 'report.ready')).toBe(true);
   });
 });
 
@@ -362,5 +397,161 @@ describe('security and permissions', () => {
     const res = await addExpense(g, '0');
     expect(res.statusCode).toBe(400);
     expect(res.json().error.message).toBe('Please enter an amount greater than zero');
+  });
+});
+
+describe('milestone 2 workflows', () => {
+  let managerId: string;
+  let manager: Record<string, string>;
+  let member: Record<string, string>;
+
+  beforeAll(async () => {
+    managerId = await ctx.addUser('Manager Person', 'Manager');
+    manager = as(managerId);
+    member = as(memberId);
+  });
+
+  it('approval workflow: submitted expenses do not count until approved, and nobody approves their own', async () => {
+    const g = await createGrant('Approval grant', '10000.00', { approvalEnabled: true });
+    await fund(g, '500.00');
+    const submitted = await addExpense(g, '120.00', { user: member, title: 'Train tickets' });
+    expect(submitted.statusCode, submitted.body).toBe(201);
+    expect(submitted.json().status).toBe('submitted');
+    expect((await totals(g)).totals.spent).toBe('0.00');
+    const pending = (await ctx.app.inject({ method: 'GET', url: '/approvals', headers: manager })).json();
+    expect(pending.map((p: { id: string }) => p.id)).toContain(submitted.json().id);
+    const memberTry = await ctx.app.inject({ method: 'POST', url: `/expenses/${submitted.json().id}/review`, headers: member, payload: { decision: 'approved' } });
+    expect(memberTry.statusCode).toBe(403);
+    const managerOwn = await addExpense(g, '10.00', { user: manager, title: 'Manager lunch' });
+    const selfReview = await ctx.app.inject({ method: 'POST', url: `/expenses/${managerOwn.json().id}/review`, headers: manager, payload: { decision: 'approved' } });
+    expect(selfReview.statusCode).toBe(403);
+    const noReason = await ctx.app.inject({ method: 'POST', url: `/expenses/${submitted.json().id}/review`, headers: manager, payload: { decision: 'rejected' } });
+    expect(noReason.statusCode).toBe(400);
+    const rejected = await ctx.app.inject({
+      method: 'POST',
+      url: `/expenses/${submitted.json().id}/review`,
+      headers: manager,
+      payload: { decision: 'rejected', reason: 'Please attach the ticket' },
+    });
+    expect(rejected.json().status).toBe('rejected');
+    const memberNotes = (await ctx.app.inject({ method: 'GET', url: '/notifications', headers: member })).json();
+    expect(memberNotes.items.some((n: { type: string }) => n.type === 'expense.rejected')).toBe(true);
+    const resubmit = await ctx.app.inject({ method: 'POST', url: `/expenses/${submitted.json().id}/submit`, headers: member, payload: {} });
+    expect(resubmit.json().status).toBe('submitted');
+    const approved = await ctx.app.inject({ method: 'POST', url: `/expenses/${submitted.json().id}/review`, headers: manager, payload: { decision: 'approved' } });
+    expect(approved.statusCode, approved.body).toBe(200);
+    expect(approved.json().status).toBe('approved');
+    expect(approved.json().approvals).toHaveLength(2);
+    expect((await totals(g)).totals.spent).toBe('120.00');
+    const tooBig = await addExpense(g, '450.00', { user: member, title: 'Laptop' });
+    expect(tooBig.statusCode).toBe(422);
+  });
+
+  it('drafts are private to their author and only count once submitted', async () => {
+    const g = await createGrant('Draft grant');
+    await fund(g, '300.00');
+    const draft = await addExpense(g, '50.00', { user: member, draft: true, title: 'Half finished' });
+    expect(draft.json().status).toBe('draft');
+    expect((await totals(g)).totals.spent).toBe('0.00');
+    const ownerView = await ctx.app.inject({ method: 'GET', url: `/expenses/${draft.json().id}`, headers: owner });
+    expect(ownerView.statusCode).toBe(404);
+    const list = (await ctx.app.inject({ method: 'GET', url: `/transactions?grantId=${g}`, headers: owner })).json();
+    expect(list.items).toHaveLength(1);
+    const mine = (await ctx.app.inject({ method: 'GET', url: `/transactions?grantId=${g}`, headers: member })).json();
+    expect(mine.items.find((i: { id: string }) => i.id === draft.json().id)?.status).toBe('draft');
+    const done = await ctx.app.inject({ method: 'POST', url: `/expenses/${draft.json().id}/submit`, headers: member, payload: {} });
+    expect(done.json().status).toBe('recorded');
+    expect((await totals(g)).totals.spent).toBe('50.00');
+  });
+
+  it('budgets track planned against actual and warn at the organization thresholds', async () => {
+    const g = await createGrant('Budget grant');
+    await fund(g, '2000.00');
+    const denied = await ctx.app.inject({
+      method: 'PUT',
+      url: `/grants/${g}/budgets`,
+      headers: member,
+      payload: { items: [{ categoryId: ctx.categories['Transportation']!, plannedAmount: '100' }] },
+    });
+    expect(denied.statusCode).toBe(403);
+    const plan = await ctx.app.inject({
+      method: 'PUT',
+      url: `/grants/${g}/budgets`,
+      headers: owner,
+      payload: { items: [{ categoryId: ctx.categories['Transportation']!, plannedAmount: '200.00' }] },
+    });
+    expect(plan.statusCode, plan.body).toBe(200);
+    await addExpense(g, '150.00', { category: 'Transportation', title: 'Flight' });
+    const budget = (await ctx.app.inject({ method: 'GET', url: `/grants/${g}/budgets`, headers: member })).json();
+    const travel = budget.lines.find((l: { categoryId: string }) => l.categoryId === ctx.categories['Transportation']);
+    expect(travel).toMatchObject({ planned: '200.00', actual: '150.00', remaining: '50.00', utilization: 75, level: 'warning' });
+    await addExpense(g, '60.00', { category: 'Transportation', title: 'Taxi' });
+    const notes = (await ctx.app.inject({ method: 'GET', url: '/notifications', headers: owner })).json();
+    const types = notes.items.filter((n: { grantId: string }) => n.grantId === g).map((n: { type: string }) => n.type);
+    expect(types).toContain('budget.warning');
+    expect(types).toContain('budget.exceeded');
+  });
+
+  it('recurring reminders notify when due and move forward when recorded or skipped', async () => {
+    const g = await createGrant('Recurring grant');
+    await fund(g, '1000.00');
+    const denied = await ctx.app.inject({
+      method: 'POST',
+      url: '/recurring',
+      headers: member,
+      payload: { grantId: g, title: 'Office rent', amount: '100', currency: 'USD', categoryId: ctx.categories['Hardware']!, frequency: 'monthly', nextDueOn: today() },
+    });
+    expect(denied.statusCode).toBe(403);
+    const created = await ctx.app.inject({
+      method: 'POST',
+      url: '/recurring',
+      headers: owner,
+      payload: { grantId: g, title: 'Office rent', amount: '100', currency: 'USD', categoryId: ctx.categories['Hardware']!, frequency: 'monthly', nextDueOn: '2026-01-31' },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const id = created.json().id as string;
+    expect(created.json().isDue).toBe(true);
+    const notes = (await ctx.app.inject({ method: 'GET', url: '/notifications', headers: owner })).json();
+    expect(notes.items.filter((n: { entityId: string }) => n.entityId === id)).toHaveLength(1);
+    const again = (await ctx.app.inject({ method: 'GET', url: '/notifications', headers: owner })).json();
+    expect(again.items.filter((n: { entityId: string }) => n.entityId === id)).toHaveLength(1);
+    const recorded = await addExpense(g, '100.00', { recurringId: id, title: 'Office rent' });
+    expect(recorded.statusCode, recorded.body).toBe(201);
+    const after = (await ctx.app.inject({ method: 'GET', url: `/recurring?grantId=${g}`, headers: owner })).json();
+    expect(after[0].nextDueOn).toBe('2026-02-28');
+    const skipped = await ctx.app.inject({ method: 'POST', url: `/recurring/${id}/skip`, headers: owner });
+    expect(skipped.json().nextDueOn).toBe('2026-03-28');
+  });
+
+  it('exports Excel, CSV and ZIP files, consolidated reports, and neutralises spreadsheet formulas', async () => {
+    const g = await createGrant('Export grant');
+    await fund(g, '500.00');
+    await addExpense(g, '25.00', { title: '=HYPERLINK("http://evil")', files: [await jpeg(800, 1000)] });
+    await addExpense(g, '35.00', { title: 'Plain expense' });
+    const csv = await exportReport({ grantId: g, format: 'csv' });
+    const csvBody = (await download(csv.id)).body;
+    expect(csvBody).toContain(`"'=HYPERLINK(""http://evil"")"`);
+    expect(csvBody).toContain('Plain expense');
+    const xlsx = await exportReport({ grantId: g, format: 'xlsx' });
+    expect((await download(xlsx.id)).rawPayload.subarray(0, 2).toString()).toBe('PK');
+    const zip = await exportReport({ grantId: g, format: 'zip' });
+    expect(zip.status).toBe('completed');
+    const zipBody = (await download(zip.id)).rawPayload;
+    expect(zipBody.subarray(0, 2).toString()).toBe('PK');
+    expect(zipBody.includes(Buffer.from('report.pdf'))).toBe(true);
+    expect(zipBody.includes(Buffer.from('receipts/EXP-'))).toBe(true);
+    const missing = await exportReport({ grantId: g, format: 'csv', receipt: 'missing' });
+    const missingBody = (await download(missing.id)).body;
+    expect(missingBody).toContain('Plain expense');
+    expect(missingBody).not.toContain('HYPERLINK');
+    const all = await exportReport({ format: 'pdf' });
+    expect(all.scope).toBe('all');
+    expect((await download(all.id)).rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+    const allXlsx = await exportReport({ format: 'xlsx' });
+    expect(allXlsx.status).toBe('completed');
+    const zipAll = await ctx.app.inject({ method: 'POST', url: '/reports/export', headers: owner, payload: { format: 'zip' } });
+    expect(zipAll.statusCode).toBe(400);
+    const otherUser = await ctx.app.inject({ method: 'GET', url: `/reports/exports/${csv.id}/download`, headers: member });
+    expect(otherUser.statusCode).toBe(403);
   });
 });

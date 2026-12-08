@@ -12,7 +12,8 @@ const UNION = sql`
          g.currency as reporting_currency, e.spent_on as date, pu.name as person_name, e.paid_by as person_id,
          cu.name as created_by_name,
          (select count(*) from app.expense_attachments a where a.expense_id = e.id and a.deleted_at is null)::int as receipt_count,
-         e.deleted_at, e.created_at, coalesce(e.description, '') as search_extra
+         e.deleted_at, e.created_at, coalesce(e.description, '') as search_extra,
+         e.status, e.created_by as creator_id
   from app.expenses e
   join app.grants g on g.id = e.grant_id
   join app.categories c on c.id = e.category_id
@@ -24,7 +25,7 @@ const UNION = sql`
          null::uuid, null::text, f.amount, f.currency, f.amount_reporting, g.currency, f.received_on,
          f.receiving_account, f.created_by, cu.name,
          case when f.proof_file_id is null then 0 else 1 end,
-         f.deleted_at, f.created_at, coalesce(f.notes, '')
+         f.deleted_at, f.created_at, coalesce(f.notes, ''), null::text, f.created_by
   from app.grant_funding f
   join app.grants g on g.id = f.grant_id
   join app.users cu on cu.id = f.created_by
@@ -34,7 +35,7 @@ const UNION = sql`
          null::uuid, null::text, t.amount, t.currency, t.amount_reporting, g.currency, t.sent_on,
          coalesce(ru.name, t.recipient_name), t.recipient_user_id, cu.name,
          case when t.proof_file_id is null then 0 else 1 end,
-         t.deleted_at, t.created_at, t.purpose || ' ' || coalesce(t.reference, '')
+         t.deleted_at, t.created_at, t.purpose || ' ' || coalesce(t.reference, ''), null::text, t.created_by
   from app.transfers t
   join app.grants g on g.id = t.grant_id
   left join app.users ru on ru.id = t.recipient_user_id
@@ -51,7 +52,7 @@ export async function queryTransactions(
   query: TransactionQuery,
   options: { includeDeleted: boolean },
 ): Promise<Paged<TransactionRow>> {
-  const conditions: SQL[] = [grantVisibleSql(auth, sql`x.grant_id`)];
+  const conditions: SQL[] = [grantVisibleSql(auth, sql`x.grant_id`), sql`(x.status is distinct from 'draft' or x.creator_id = ${auth.userId})`];
   conditions.push(options.includeDeleted && query.deleted ? sql`x.deleted_at is not null` : sql`x.deleted_at is null`);
   if (query.grantId) conditions.push(sql`x.grant_id = ${query.grantId}`);
   if (query.type) conditions.push(sql`x.type = ${query.type}`);
@@ -96,6 +97,7 @@ export async function queryTransactions(
     personName: (r.person_name as string | null) ?? null,
     createdByName: String(r.created_by_name),
     receiptCount: Number(r.receipt_count ?? 0),
+    status: (r.status as TransactionRow['status']) ?? null,
     deletedAt: isoOrNull(r.deleted_at),
     createdAt: iso(r.created_at),
   }));

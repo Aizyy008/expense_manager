@@ -1,8 +1,9 @@
 import { ArrowDownLeft, ArrowUpRight, Paperclip, Receipt, Send } from 'lucide-react';
 import { Link } from 'react-router';
-import type { TransactionRow } from '@grantly/shared';
+import { EXPENSE_STATUS_LABELS, type TransactionRow } from '@grantly/shared';
 import { formatDate, formatMoney } from '@/lib/format';
 import { Badge, cn } from '@/components/ui';
+import { ExpenseStatusBadge } from './ExpenseStatus';
 
 function hrefFor(t: TransactionRow): string {
   if (t.type === 'expense') return `/expenses/${t.id}`;
@@ -15,6 +16,7 @@ export function TransactionItem({ t, showGrant = true }: { t: TransactionRow; sh
   const icon =
     t.type === 'expense' ? <ArrowUpRight className="h-5 w-5" aria-hidden /> : t.type === 'funding' ? <ArrowDownLeft className="h-5 w-5" aria-hidden /> : <Send className="h-4.5 w-4.5" aria-hidden />;
   const missing = t.type === 'expense' && t.receiptCount === 0;
+  const pendingStatus = t.type === 'expense' && t.status && t.status !== 'recorded' && t.status !== 'approved' ? t.status : null;
   const meta = [t.type === 'expense' ? t.categoryName : t.type === 'funding' ? 'Funds received' : 'Transfer', showGrant ? t.grantName : null, t.type === 'expense' ? t.personName : null]
     .filter(Boolean)
     .join(' · ');
@@ -39,6 +41,11 @@ export function TransactionItem({ t, showGrant = true }: { t: TransactionRow; sh
                 </Badge>
               </span>
             )}
+            {pendingStatus && !t.deletedAt && (
+              <span className="hidden shrink-0 sm:inline-flex">
+                <ExpenseStatusBadge status={pendingStatus} />
+              </span>
+            )}
             {t.deletedAt && (
               <span className="shrink-0">
                 <Badge tone="danger">Deleted</Badge>
@@ -52,12 +59,13 @@ export function TransactionItem({ t, showGrant = true }: { t: TransactionRow; sh
               </span>
             )}
             <span className="truncate">
+              {pendingStatus && !t.deletedAt && <span className="font-medium text-warn sm:hidden">{EXPENSE_STATUS_LABELS[pendingStatus]} · </span>}
               {formatDate(t.date)} · {meta}
             </span>
           </span>
         </span>
         <span className="shrink-0 text-right">
-          <span className={cn('num block font-semibold', isIn ? 'text-success' : 'text-ink')}>
+          <span className={cn('num block font-semibold', isIn ? 'text-success' : pendingStatus ? 'text-muted' : 'text-ink')}>
             {isIn ? '+' : t.type === 'expense' ? '−' : ''}
             {formatMoney(t.amount, t.currency)}
           </span>

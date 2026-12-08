@@ -30,6 +30,8 @@ const RolesPage = lazyPage(() => import('@/pages/RolesPage'), 'RolesPage');
 const SettingsPage = lazyPage(() => import('@/pages/SettingsPage'), 'SettingsPage');
 const ProfilePage = lazyPage(() => import('@/pages/ProfilePage'), 'ProfilePage');
 const MenuPage = lazyPage(() => import('@/pages/MenuPage'), 'MenuPage');
+const ApprovalsPage = lazyPage(() => import('@/pages/ApprovalsPage'), 'ApprovalsPage');
+const NotificationsPage = lazyPage(() => import('@/pages/NotificationsPage'), 'NotificationsPage');
 
 function FullScreen({ children }: { children: React.ReactNode }) {
   return (
@@ -99,6 +101,8 @@ export function App() {
           ['settings', <SettingsPage />],
           ['profile', <ProfilePage />],
           ['menu', <MenuPage />],
+          ['approvals', <ApprovalsPage />],
+          ['notifications', <NotificationsPage />],
         ].map(([path, el]) => (
           <Route key={path as string} path={path as string} element={<Suspense fallback={fallback}>{el}</Suspense>} />
         ))}

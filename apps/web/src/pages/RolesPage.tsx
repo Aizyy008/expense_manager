@@ -82,7 +82,7 @@ function RoleEditor({ role, onDone }: { role: Role | null; onDone: (id?: string)
                 const checked = locked || perms.includes(p.key);
                 return (
                   <label key={p.key} className={cn('flex min-h-12 items-center gap-3 px-4 py-2', locked ? 'cursor-not-allowed' : 'cursor-pointer hover:bg-page')}>
-                    <input type="checkbox" className="h-5 w-5 shrink-0 accent-[#0F766E]" checked={checked} disabled={locked} onChange={() => toggle(p.key)} />
+                    <input type="checkbox" className="h-5 w-5 shrink-0 accent-accent" checked={checked} disabled={locked} onChange={() => toggle(p.key)} />
                     <span className="text-[15px]">{p.label}</span>
                   </label>
                 );

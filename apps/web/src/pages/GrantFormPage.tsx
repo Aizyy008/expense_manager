@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
 import { GRANT_STATUSES, GRANT_STATUS_LABELS, grantCreateSchema, grantUpdateSchema, type Grant } from '@grantly/shared';
-import { Button, Card, EmptyState, ErrorState, Field, Input, LoadingBlock, PageHeader, Select, Textarea } from '@/components/ui';
+import { Button, Card, EmptyState, ErrorState, Field, Input, LoadingBlock, PageHeader, Select, Textarea, Toggle } from '@/components/ui';
 import { useCurrencies, useGrant } from '@/hooks/queries';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -24,6 +24,7 @@ const empty = {
   visibility: 'all',
   notes: '',
 };
+type FormValues = typeof empty & { approvalEnabled: boolean };
 
 export function GrantFormPage() {
   const { id } = useParams();
@@ -33,7 +34,7 @@ export function GrantFormPage() {
   const { can, me } = useAuth();
   const currencies = useCurrencies();
   const grant = useGrant(id);
-  const [v, setV] = useState(empty);
+  const [v, setV] = useState<FormValues>({ ...empty, approvalEnabled: false });
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -52,6 +53,7 @@ export function GrantFormPage() {
         status: g.status,
         visibility: g.visibility,
         notes: g.notes ?? '',
+        approvalEnabled: g.approvalEnabled,
       });
     }
   }, [grant.data]);
@@ -170,6 +172,12 @@ export function GrantFormPage() {
               </Select>
             )}
           </Field>
+          <Toggle
+            checked={v.approvalEnabled}
+            onChange={(approvalEnabled) => setV((s) => ({ ...s, approvalEnabled }))}
+            label="Expenses need approval"
+            description="New expenses wait for someone with approval permission before they count against the balance."
+          />
           <Field label="Description">{(id) => <Textarea id={id} value={v.description} onChange={set('description')} />}</Field>
           <Field label="Notes">{(id) => <Textarea id={id} value={v.notes} onChange={set('notes')} />}</Field>
           <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">

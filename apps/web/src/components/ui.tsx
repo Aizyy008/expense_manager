@@ -23,11 +23,11 @@ type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'outline';
 type Size = 'md' | 'sm' | 'lg' | 'icon';
 
 const variants: Record<Variant, string> = {
-  primary: 'bg-accent text-white hover:bg-accent-hover disabled:bg-accent/50',
+  primary: 'bg-accent text-on-accent hover:bg-accent-hover disabled:bg-accent/50',
   secondary: 'bg-accent-soft text-accent hover:bg-accent-soft/70',
   outline: 'border border-line bg-card text-ink hover:bg-page',
   ghost: 'text-ink hover:bg-page',
-  danger: 'bg-danger text-white hover:bg-danger/90 disabled:bg-danger/50',
+  danger: 'bg-danger text-on-accent hover:bg-danger/90 disabled:bg-danger/50',
 };
 
 const sizes: Record<Size, string> = {
@@ -327,7 +327,7 @@ export function Modal({
   if (!open) return null;
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4">
-      <div className="absolute inset-0 bg-ink/40" onClick={onClose} aria-hidden />
+      <div className="absolute inset-0 bg-scrim/50" onClick={onClose} aria-hidden />
       <div
         ref={panelRef}
         role="dialog"

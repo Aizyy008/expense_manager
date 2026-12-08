@@ -1,13 +1,15 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { Avatar, Badge, Button, Card, CardHeader, Field, Input, PageHeader } from '@/components/ui';
+import { Avatar, Badge, Button, Card, CardHeader, Field, Input, PageHeader, Segmented } from '@/components/ui';
+import { setTheme, useTheme, type ThemeMode } from '@/lib/theme';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 
 export function ProfilePage() {
   const { me, signOut } = useAuth();
+  const theme = useTheme();
   const qc = useQueryClient();
   const [name, setName] = useState('');
   const [pw, setPw] = useState({ password: '', confirm: '' });
@@ -62,6 +64,21 @@ export function ProfilePage() {
           </div>
         </Card>
         <Card>
+          <CardHeader title="Appearance" subtitle="Saved on this device" />
+          <div className="p-4 sm:p-5">
+            <Segmented<ThemeMode>
+              label="Theme"
+              value={theme.mode}
+              onChange={setTheme}
+              options={[
+                { value: 'system', label: 'Match device' },
+                { value: 'light', label: 'Light' },
+                { value: 'dark', label: 'Dark' },
+              ]}
+            />
+          </div>
+        </Card>
+        <Card>
           <CardHeader title="Change password" />
           <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">
             <Field label="New password" error={pwError ?? undefined}>{(id, d) => <Input id={id} aria-describedby={d} type="password" autoComplete="new-password" value={pw.password} onChange={(e) => setPw({ ...pw, password: e.target.value })} />}</Field>
@@ -69,7 +86,9 @@ export function ProfilePage() {
             <div className="sm:col-span-2 flex justify-end"><Button onClick={submitPw} loading={savePw.isPending} disabled={!pw.password}>Change password</Button></div>
           </div>
         </Card>
-        <Button variant="outline" className="text-danger lg:hidden" onClick={() => void signOut()}>Sign out</Button>
+        <div className="lg:hidden">
+          <Button variant="outline" className="w-full text-danger" onClick={() => void signOut()}>Sign out</Button>
+        </div>
       </div>
     </div>
   );

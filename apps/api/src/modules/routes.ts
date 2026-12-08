@@ -1,5 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import activityRoutes from './activity';
+import budgetRoutes from './budgets';
+import notificationRoutes from './notifications';
+import recurringRoutes from './recurring';
 import expenseRoutes from './expenses';
 import grantRoutes from './grants';
 import orgRoutes from './org';
@@ -19,4 +22,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   await app.register(transferRoutes);
   await app.register(activityRoutes);
   await app.register(reportRoutes);
+  await app.register(budgetRoutes);
+  await app.register(recurringRoutes);
+  await app.register(notificationRoutes);
 }

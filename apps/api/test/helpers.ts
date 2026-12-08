@@ -1,3 +1,6 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import postgres from 'postgres';
@@ -62,6 +65,7 @@ export async function setupContext(): Promise<TestContext> {
     CORS_ORIGINS: ['http://localhost:5173'],
     WEB_APP_URL: 'http://localhost:5173',
     LOG_LEVEL: 'error',
+    REPORT_DIR: mkdtempSync(path.join(tmpdir(), 'grantly-test-reports-')),
   };
   const app = await buildApp({
     env,

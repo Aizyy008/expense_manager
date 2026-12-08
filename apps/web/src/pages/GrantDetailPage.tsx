@@ -5,6 +5,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { GRANT_STATUS_LABELS, type FundingRow } from '@grantly/shared';
 import { BalanceCard } from '@/features/BalanceCard';
+import { BudgetPanel } from '@/features/BudgetPanel';
+import { RecurringPanel } from '@/features/RecurringPanel';
 import { CategoryBreakdown } from '@/features/CategoryBreakdown';
 import { ReceiptViewer } from '@/features/ReceiptViewer';
 import { TransactionList } from '@/features/TransactionList';
@@ -17,7 +19,7 @@ import { useGrantScope } from '@/lib/grant-scope';
 import { invalidateFinancial } from '@/lib/invalidate';
 import { statusTone } from './GrantsPage';
 
-type Tab = 'overview' | 'funding' | 'transactions' | 'access';
+type Tab = 'overview' | 'funding' | 'transactions' | 'budget' | 'recurring' | 'access';
 
 function FundingList({ grantId, currency }: { grantId: string; currency: string }) {
   const { can } = useAuth();
@@ -138,7 +140,7 @@ function AccessPanel({ grantId, memberIds, visibility }: { grantId: string; memb
                 <label className="flex min-h-12 cursor-pointer items-center gap-3 px-4 py-2">
                   <input
                     type="checkbox"
-                    className="h-5 w-5 accent-[#0F766E]"
+                    className="h-5 w-5 accent-accent"
                     checked={selected.includes(m.id)}
                     onChange={(e) => setSelected((s) => (e.target.checked ? [...s, m.id] : s.filter((x) => x !== m.id)))}
                   />
@@ -181,6 +183,8 @@ export function GrantDetailPage() {
     { value: 'overview', label: 'Overview' },
     { value: 'funding', label: 'Funding' },
     { value: 'transactions', label: 'Transactions' },
+    { value: 'budget', label: 'Budget' },
+    { value: 'recurring', label: 'Reminders' },
     ...(can('grant.update') ? [{ value: 'access', label: 'Access' }] : []),
   ] as { value: Tab; label: string }[];
 
@@ -245,6 +249,12 @@ export function GrantDetailPage() {
         <div className="grid gap-4 lg:grid-cols-3 lg:gap-6 [&>*]:min-w-0">
           <div className="flex min-w-0 flex-col gap-4 lg:col-span-2 lg:gap-6">
             <BalanceCard totals={s?.totals ?? g.totals} currency={g.currency} loading={summary.isLoading} />
+            {s && s.pendingApprovals > 0 && (
+              <Alert tone="accent" title={`${s.pendingApprovals} expense${s.pendingApprovals === 1 ? '' : 's'} waiting for your approval`} action={<ButtonLink to={`/approvals?grantId=${g.id}`} variant="outline" size="sm">Review</ButtonLink>} />
+            )}
+            {s && s.dueReminders > 0 && (
+              <Alert tone="warn" title={`${s.dueReminders} recurring payment${s.dueReminders === 1 ? ' is' : 's are'} due`} action={<Link to="?tab=recurring" className="text-sm font-medium text-accent hover:underline">Open</Link>} />
+            )}
             {s && s.missingReceipts > 0 && (
               <Alert tone="warn" title={`${s.missingReceipts} expense${s.missingReceipts === 1 ? '' : 's'} missing a receipt`} action={<ButtonLink to={`/transactions?receipt=missing&grantId=${g.id}`} variant="outline" size="sm">Review</ButtonLink>} />
             )}
@@ -307,6 +317,10 @@ export function GrantDetailPage() {
           )}
         </Card>
       )}
+
+      {tab === 'budget' && <BudgetPanel grantId={g.id} archived={g.status === 'archived'} />}
+
+      {tab === 'recurring' && <RecurringPanel grantId={g.id} currency={g.spendingCurrency} archived={g.status === 'archived'} />}
 
       {tab === 'access' && can('grant.update') && (
         <Card>

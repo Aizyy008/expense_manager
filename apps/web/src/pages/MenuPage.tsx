@@ -1,4 +1,4 @@
-import { ArrowLeftRight, ChevronRight, FileBarChart, History, LogOut, Settings, ShieldCheck, User, Users } from 'lucide-react';
+import { ArrowLeftRight, Bell, ChevronRight, ClipboardCheck, FileBarChart, History, LogOut, Settings, ShieldCheck, User, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Avatar, Card } from '@/components/ui';
@@ -30,6 +30,8 @@ export function MenuPage() {
       </Card>
       <Card>
         <ul className="divide-y divide-line">
+          <Item to="/notifications" icon={<Bell className={i} aria-hidden />} label="Notifications" />
+          {can('expense.approve') && <Item to="/approvals" icon={<ClipboardCheck className={i} aria-hidden />} label="Approvals" />}
           <Item to="/transactions" icon={<ArrowLeftRight className={i} aria-hidden />} label="Transactions" />
           {can('report.export') && <Item to="/reports" icon={<FileBarChart className={i} aria-hidden />} label="Reports" />}
           {can('activity.view') && <Item to="/activity" icon={<History className={i} aria-hidden />} label="Activity history" />}

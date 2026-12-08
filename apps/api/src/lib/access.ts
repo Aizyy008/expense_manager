@@ -43,6 +43,7 @@ export type GrantRow = {
   startDate: string;
   endDate: string;
   visibility: string;
+  approvalEnabled: boolean;
 };
 
 export async function getAccessibleGrant(
@@ -55,7 +56,7 @@ export async function getAccessibleGrant(
   const rows = await tx.execute<GrantRow>(sql`
     select g.id, g.name, g.provider, g.currency, g.spending_currency as "spendingCurrency", g.status,
            g.approved_amount::text as "approvedAmount", g.start_date::text as "startDate",
-           g.end_date::text as "endDate", g.visibility
+           g.end_date::text as "endDate", g.visibility, g.approval_enabled as "approvalEnabled"
     from app.grants g
     where g.id = ${grantId} and ${grantVisibleSql(auth, sql`g.id`)}
     ${lock}

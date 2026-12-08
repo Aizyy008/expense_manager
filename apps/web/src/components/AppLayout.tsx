@@ -1,5 +1,7 @@
 import {
   ArrowLeftRight,
+  Bell,
+  ClipboardCheck,
   FileBarChart,
   History,
   Home,
@@ -11,9 +13,14 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, type ReactNode } from 'react';
+import { toast } from 'sonner';
 import { NavLink, Outlet, useLocation } from 'react-router';
+import { useNotifications } from '@/hooks/queries';
 import { useAuth } from '@/lib/auth';
+import { invalidateFinancial } from '@/lib/invalidate';
+import { startQueue } from '@/lib/offline-queue';
 import { GrantSwitcher } from './GrantSwitcher';
 import { Logo } from './Logo';
 import { Avatar, ButtonLink, cn } from './ui';
@@ -45,6 +52,30 @@ function SideLink({ item }: { item: NavItem }) {
   );
 }
 
+function NotificationBell() {
+  const notes = useNotifications();
+  const unread = notes.data?.unread ?? 0;
+  return (
+    <NavLink
+      to="/notifications"
+      className={({ isActive }) =>
+        cn(
+          'relative flex h-11 w-11 shrink-0 items-center justify-center rounded-control transition-colors',
+          isActive ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-card hover:text-ink',
+        )
+      }
+      aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}
+    >
+      <Bell className="h-5 w-5" aria-hidden />
+      {unread > 0 && (
+        <span className="num absolute top-1.5 right-1.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-semibold text-on-accent">
+          {unread > 99 ? '99+' : unread}
+        </span>
+      )}
+    </NavLink>
+  );
+}
+
 function BottomLink({ to, label, icon, end }: { to: string; label: string; icon: ReactNode; end?: boolean }) {
   return (
     <NavLink
@@ -63,12 +94,22 @@ function BottomLink({ to, label, icon, end }: { to: string; label: string; icon:
 export function AppLayout() {
   const { me, can, isOwner, signOut } = useAuth();
   const location = useLocation();
+  const qc = useQueryClient();
+  const userId = me?.id;
+  useEffect(() => {
+    if (!userId) return;
+    return startQueue(userId, (e) => {
+      toast.success(`${e.title} uploaded`);
+      invalidateFinancial(qc);
+    });
+  }, [userId, qc]);
   const onAddPage = location.pathname.startsWith('/expenses/new');
   const icon = 'h-5 w-5';
   const primary: NavItem[] = [
     { to: '/', label: 'Home', icon: <Home className={icon} aria-hidden />, end: true },
     { to: '/grants', label: 'Grants', icon: <Wallet className={icon} aria-hidden /> },
     { to: '/transactions', label: 'Transactions', icon: <ArrowLeftRight className={icon} aria-hidden /> },
+    { to: '/approvals', label: 'Approvals', icon: <ClipboardCheck className={icon} aria-hidden />, show: can('expense.approve') },
     { to: '/reports', label: 'Reports', icon: <FileBarChart className={icon} aria-hidden />, show: can('report.export') },
   ];
   const secondary: NavItem[] = [
@@ -132,12 +173,15 @@ export function AppLayout() {
               <Logo withText={false} />
             </div>
             <GrantSwitcher className="w-full max-w-xs flex-1 sm:flex-none" />
-            <div className="ml-auto hidden items-center gap-2 sm:flex">
+            <div className="ml-auto flex items-center gap-2">
               {can('expense.create') && !onAddPage && (
-                <ButtonLink to="/expenses/new" className="lg:hidden" icon={<Plus className="h-5 w-5" aria-hidden />}>
-                  Add expense
-                </ButtonLink>
+                <span className="hidden sm:flex lg:hidden">
+                  <ButtonLink to="/expenses/new" icon={<Plus className="h-5 w-5" aria-hidden />}>
+                    Add expense
+                  </ButtonLink>
+                </span>
               )}
+              <NotificationBell />
             </div>
           </div>
         </header>
@@ -159,7 +203,7 @@ export function AppLayout() {
               <NavLink
                 to="/expenses/new"
                 aria-label="Add expense"
-                className="-mt-5 flex h-14 w-14 items-center justify-center rounded-full bg-accent text-white shadow-lg shadow-accent/30 ring-4 ring-card"
+                className="-mt-5 flex h-14 w-14 items-center justify-center rounded-full bg-accent text-on-accent shadow-lg shadow-accent/30 ring-4 ring-card"
               >
                 <Plus className="h-7 w-7" aria-hidden />
               </NavLink>

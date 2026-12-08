@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { GRANT_STATUSES, GRANT_VISIBILITIES, RECEIPT_FILTERS, TRANSACTION_TYPES } from './enums';
+import { GRANT_STATUSES, GRANT_VISIBILITIES, RECEIPT_FILTERS, RECURRING_FREQUENCIES, REPORT_FORMATS, TRANSACTION_TYPES } from './enums';
 import { PERMISSION_KEYS } from './permissions';
 
 const trimmed = (max: number) => z.string().trim().max(max, `Please keep this under ${max} characters`);
@@ -52,6 +52,7 @@ export const grantCreateSchema = z
     endDate: isoDateSchema,
     status: z.enum(GRANT_STATUSES),
     visibility: z.enum(GRANT_VISIBILITIES).default('all'),
+    approvalEnabled: z.boolean().default(false),
     notes: optionalText(4000),
   })
   .refine((v) => v.endDate >= v.startDate, { message: 'End date must be on or after the start date', path: ['endDate'] });
@@ -69,6 +70,7 @@ export const grantUpdateSchema = z
     endDate: isoDateSchema,
     status: z.enum(GRANT_STATUSES),
     visibility: z.enum(GRANT_VISIBILITIES),
+    approvalEnabled: z.boolean(),
     notes: optionalText(4000),
   })
   .partial()
@@ -104,6 +106,11 @@ export const expenseCreateSchema = z.object({
   description: optionalText(2000),
   idempotencyKey: uuidSchema,
   overrideReason: optionalText(500),
+  asDraft: z
+    .union([z.boolean(), z.enum(['true', 'false'])])
+    .optional()
+    .transform((v) => v === true || v === 'true'),
+  recurringId: uuidSchema.optional(),
 });
 export type ExpenseCreateInput = z.input<typeof expenseCreateSchema>;
 
@@ -208,15 +215,16 @@ export type TransactionQuery = z.infer<typeof transactionQuerySchema>;
 
 export const reportExportSchema = z
   .object({
-    grantId: uuidSchema,
-    format: z.literal('pdf'),
+    grantId: uuidSchema.optional(),
+    format: z.enum(REPORT_FORMATS),
     from: isoDateSchema.optional(),
     to: isoDateSchema.optional(),
     categoryId: uuidSchema.optional(),
     memberId: uuidSchema.optional(),
     receipt: z.enum(RECEIPT_FILTERS).default('any'),
   })
-  .refine((v) => !v.from || !v.to || v.to >= v.from, { message: 'End date must be after start date', path: ['to'] });
+  .refine((v) => !v.from || !v.to || v.to >= v.from, { message: 'End date must be after start date', path: ['to'] })
+  .refine((v) => v.grantId || v.format !== 'zip', { message: 'Choose a grant for a ZIP with receipts', path: ['grantId'] });
 export type ReportExportInput = z.input<typeof reportExportSchema>;
 
 export const roleUpsertSchema = z.object({
@@ -265,3 +273,51 @@ export const orgSettingsUpdateSchema = z
     path: ['criticalPercent'],
   });
 export type OrgSettingsUpdateInput = z.input<typeof orgSettingsUpdateSchema>;
+
+export const expenseSubmitSchema = z.object({ overrideReason: optionalText(500) });
+
+export const approvalDecisionSchema = z.object({
+  decision: z.enum(['approved', 'rejected']),
+  reason: optionalText(500),
+  overrideReason: optionalText(500),
+}).refine((v) => v.decision === 'approved' || Boolean(v.reason && v.reason.length >= 3), {
+  message: 'Please tell the submitter why it was rejected',
+  path: ['reason'],
+});
+export type ApprovalDecisionInput = z.input<typeof approvalDecisionSchema>;
+
+export const budgetsUpsertSchema = z.object({
+  items: z
+    .array(z.object({ categoryId: uuidSchema, plannedAmount: nonNegativeMoneySchema }))
+    .max(200)
+    .refine((list) => new Set(list.map((i) => i.categoryId)).size === list.length, 'Each category can appear only once'),
+});
+export type BudgetsUpsertInput = z.input<typeof budgetsUpsertSchema>;
+
+export const recurringCreateSchema = z.object({
+  grantId: uuidSchema,
+  title: trimmed(160).min(2, 'Please enter a title'),
+  amount: moneySchema,
+  currency: currencySchema,
+  categoryId: uuidSchema,
+  paymentMethodId: uuidSchema.optional().nullable(),
+  description: optionalText(1000),
+  frequency: z.enum(RECURRING_FREQUENCIES),
+  nextDueOn: isoDateSchema,
+});
+export type RecurringCreateInput = z.input<typeof recurringCreateSchema>;
+
+export const recurringUpdateSchema = z
+  .object({
+    title: trimmed(160).min(2, 'Please enter a title'),
+    amount: moneySchema,
+    currency: currencySchema,
+    categoryId: uuidSchema,
+    paymentMethodId: uuidSchema.nullable(),
+    description: optionalText(1000),
+    frequency: z.enum(RECURRING_FREQUENCIES),
+    nextDueOn: isoDateSchema,
+    isActive: z.boolean(),
+  })
+  .partial();
+export type RecurringUpdateInput = z.input<typeof recurringUpdateSchema>;

@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { BalanceCard } from '@/features/BalanceCard';
 import { CategoryBreakdown } from '@/features/CategoryBreakdown';
+import { DueReminders } from '@/features/DueReminders';
+import { PendingUploads } from '@/features/PendingUploads';
 import { TransactionList } from '@/features/TransactionList';
 import { Alert, ButtonLink, Card, CardHeader, EmptyState, ErrorState, LoadingBlock, Money, PageHeader } from '@/components/ui';
 import { useGrants, useSummary } from '@/hooks/queries';
@@ -83,6 +85,19 @@ export function DashboardPage() {
                 <QuickAction key={a.label} {...a} />
               ))}
             </div>
+            <PendingUploads />
+            {s && s.pendingApprovals > 0 && (
+              <Alert
+                tone="accent"
+                title={`${s.pendingApprovals} expense${s.pendingApprovals === 1 ? ' is' : 's are'} waiting for your approval`}
+                action={
+                  <ButtonLink to="/approvals" variant="outline" size="sm">
+                    Review
+                  </ButtonLink>
+                }
+              />
+            )}
+            {s && <DueReminders grantId={grantId} count={s.dueReminders} />}
             {s && s.missingReceipts > 0 && (
               <Alert
                 tone="warn"

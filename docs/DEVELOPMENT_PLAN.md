@@ -45,17 +45,23 @@ TeraOpenScience reporting is due in January and March 2027, so Milestone 1 deliv
 15. Automated tests for every business rule in TRD section 18 that M1 covers.
 16. Ops: CI workflow, keep alive workflow, Render blueprint, Vercel config.
 
-## Milestone 2: Financial management and reporting completion
+## Milestone 2: Financial management and reporting completion (delivered)
 
-1. Excel, CSV and ZIP exports (PDF plus original receipts), consolidated all grant report, missing receipts only export.
-2. Budgets per category with planned versus actual and threshold warnings.
-3. Optional approval workflow per grant (Draft, Submitted, Approved, Rejected).
-4. Recurring expense reminders.
-5. Notifications in app and by free email.
-6. Offline draft with retry queue and Pending upload label.
-7. Admin Export everything (CSV of database plus all receipts), monthly receipt copy to a second storage location, Cloudflare R2 overflow.
-8. Background export jobs with progress for very large reports.
-9. Dark mode, monitoring with UptimeRobot, multi currency refinements.
+1. Exports: PDF, Excel (summary, expenses, funding, transfers and category sheets), CSV, and ZIP (PDF, Excel, CSV and every receipt file in folders). Consolidated all-grant report in PDF, Excel and CSV. Missing-receipts-only export through the receipt filter. Spreadsheet formula injection is neutralised.
+2. Budgets per category per grant with planned versus actual, amount waiting for approval, and alerts at the organisation warning and critical thresholds.
+3. Optional approval workflow per grant: Draft, Submitted, Approved, Rejected. Only approved or recorded expenses count. Nobody approves an expense they recorded or paid, except the Owner. Rejections need a reason. Funds are checked again at approval.
+4. Recurring expense reminders (weekly, monthly, quarterly, yearly) with Record, Skip and Stop. Recording from a reminder moves it to the next date.
+5. In-app notifications for approvals, rejections, budget alerts, due payments and finished reports, with an unread badge.
+6. Offline queue: an expense saved without a connection is stored on the device with its receipts and uploads automatically, shown as Pending upload. The idempotency key prevents duplicates.
+7. Background export jobs with progress, a notification when ready, automatic download, and files kept for 24 hours.
+8. Dark mode (match device, light, dark) saved per device.
+9. New permissions in the catalogue, assignable by the Owner: approve expenses, plan budgets, manage recurring reminders.
+
+Not included, by decision or because an outside account is needed:
+
+- Database and receipt backups: removed at the owner's request.
+- Email notifications: need an email provider account (for example Resend or Brevo). In-app notifications cover every event.
+- Cloudflare R2 overflow storage and UptimeRobot monitoring: need those accounts. The keep-alive workflow pings the API.
 
 ## Open confirmations from the TRD
 

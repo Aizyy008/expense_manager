@@ -2,6 +2,8 @@
 
 Mobile-first web app (PWA) for recording grant funding, expenses with receipts, and internal transfers, with grant reports exported as PDF, Excel, CSV and ZIP.
 
+Features: multiple grants with their own currencies, funding installments, expenses with camera receipts, transfers to team members, per-category budgets, optional approval workflow, recurring payment reminders, in-app notifications, offline saving with automatic upload, background report exports, dark mode, and an Owner-managed roles and permissions matrix.
+
 ## Stack
 
 | Layer | Technology |
@@ -62,6 +64,7 @@ API tests start a disposable Postgres container, or use `TEST_DATABASE_URL` when
 1. In Render, create a **Blueprint** from this repository. It reads `render.yaml`.
 2. Set the secret variables: `DATABASE_URL` (Supabase session pooler, port 5432), `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `CORS_ORIGINS` (the Vercel URL), and `WEB_APP_URL` (the Vercel URL).
 3. Migrations run automatically on every start.
+4. Optional: `REPORT_DIR` sets where generated reports are kept for 24 hours (defaults to the system temp folder).
 
 ### Web on Vercel
 

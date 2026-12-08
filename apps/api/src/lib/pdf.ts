@@ -10,13 +10,19 @@ export interface ReportExpense {
   amount: string;
   currency: string;
   amountReporting: string;
+  exchangeRate: string;
   paidByName: string;
+  paymentMethodName: string | null;
+  description: string | null;
+  status: string;
   attachments: { id: string; storagePath: string; fileName: string; mimeType: string; width: number | null; height: number | null }[];
 }
 
 export interface ReportData {
   organizationName: string;
   grant: {
+    id: string;
+    status: string;
     name: string;
     provider: string;
     reference: string | null;
@@ -53,21 +59,18 @@ function formatDate(value: string | Date): string {
   return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
-export async function buildGrantPdf(
-  data: ReportData,
-  outputPath: string,
-  loadReceipt: (storagePath: string) => Promise<Buffer>,
-): Promise<PdfResult> {
+interface Column {
+  label: string;
+  width: number;
+  align?: 'left' | 'right';
+}
+
+function createPdf(outputPath: string, info: { title: string; author: string; subject: string }) {
   const doc = new PDFDocument({
     size: 'A4',
     margins: { top: MARGIN, bottom: MARGIN + 10, left: MARGIN, right: MARGIN },
     bufferPages: true,
-    info: {
-      Title: `${data.grant.name} financial report`,
-      Author: data.organizationName,
-      Subject: 'Grant financial report',
-      Creator: 'Grantly',
-    },
+    info: { Title: info.title, Author: info.author, Subject: info.subject, Creator: 'Grantly' },
   });
   const out = createWriteStream(outputPath);
   const finished = new Promise<void>((resolve, reject) => {
@@ -76,11 +79,8 @@ export async function buildGrantPdf(
     doc.on('error', reject);
   });
   doc.pipe(out);
-
-  const warnings: string[] = [];
   const width = doc.page.width - MARGIN * 2;
   const bottom = () => doc.page.height - MARGIN - 20;
-  const cur = data.grant.currency;
 
   const ensure = (height: number) => {
     if (doc.y + height > bottom()) doc.addPage();
@@ -103,12 +103,6 @@ export async function buildGrantPdf(
       doc.y = Math.max(doc.y, y + 16);
     }
   };
-
-  interface Column {
-    label: string;
-    width: number;
-    align?: 'left' | 'right';
-  }
 
   const table = (columns: Column[], rows: string[][], footer?: string[]) => {
     const drawHeader = () => {
@@ -144,11 +138,53 @@ export async function buildGrantPdf(
     doc.y += 6;
   };
 
-  doc.font('Helvetica').fontSize(10).fillColor(COLORS.accent).text(data.organizationName.toUpperCase(), MARGIN, MARGIN, { characterSpacing: 1 });
-  doc.moveDown(0.4);
-  doc.font('Helvetica-Bold').fontSize(22).fillColor(COLORS.text).text(data.grant.name, { width });
-  doc.font('Helvetica').fontSize(11).fillColor(COLORS.muted).text('Grant financial report', { width });
-  doc.moveDown(1);
+  const muted = (text: string) => {
+    doc.font('Helvetica').fontSize(10).fillColor(COLORS.muted).text(text, MARGIN, doc.y, { width });
+  };
+
+  const title = (overline: string, main: string, sub: string) => {
+    doc.font('Helvetica').fontSize(10).fillColor(COLORS.accent).text(overline.toUpperCase(), MARGIN, MARGIN, { characterSpacing: 1 });
+    doc.moveDown(0.4);
+    doc.font('Helvetica-Bold').fontSize(22).fillColor(COLORS.text).text(main, { width });
+    doc.font('Helvetica').fontSize(11).fillColor(COLORS.muted).text(sub, { width });
+    doc.moveDown(1);
+  };
+
+  const finish = async (footerTitle: string): Promise<number> => {
+    const range = doc.bufferedPageRange();
+    for (let i = range.start; i < range.start + range.count; i++) {
+      doc.switchToPage(i);
+      const savedBottom = doc.page.margins.bottom;
+      doc.page.margins.bottom = 0;
+      const y = doc.page.height - MARGIN + 6;
+      doc.font('Helvetica').fontSize(8).fillColor(COLORS.muted);
+      doc.text(footerTitle, MARGIN, y, { width: width / 2, lineBreak: false, height: 10, ellipsis: true });
+      doc.text(`Page ${i + 1} of ${range.count}`, MARGIN + width / 2, y, { width: width / 2, align: 'right', lineBreak: false, height: 10 });
+      doc.page.margins.bottom = savedBottom;
+    }
+    doc.end();
+    await finished;
+    return range.count;
+  };
+
+  return { doc, width, ensure, heading, keyValues, table, muted, title, finish };
+}
+
+export async function buildGrantPdf(
+  data: ReportData,
+  outputPath: string,
+  loadReceipt: (storagePath: string) => Promise<Buffer>,
+  onProgress?: (fraction: number) => void | Promise<void>,
+): Promise<PdfResult> {
+  const { doc, width, ensure, heading, keyValues, table, title, finish } = createPdf(outputPath, {
+    title: `${data.grant.name} financial report`,
+    author: data.organizationName,
+    subject: 'Grant financial report',
+  });
+  const warnings: string[] = [];
+  const cur = data.grant.currency;
+
+  title(data.organizationName, data.grant.name, 'Grant financial report');
 
   heading('Grant summary');
   keyValues([
@@ -241,7 +277,8 @@ export async function buildGrantPdf(
 
   doc.addPage();
   heading('Receipt documentation');
-  for (const e of data.expenses) {
+  for (const [index, e] of data.expenses.entries()) {
+    if (onProgress && index % 5 === 0) await onProgress(index / Math.max(1, data.expenses.length));
     const caption = `${expenseCode(e.id)}  |  ${e.title}  |  ${formatDate(e.spentOn)}  |  ${formatMoney(e.amount, e.currency)}${e.currency !== cur ? ` (${formatMoney(e.amountReporting, cur)})` : ''}`;
     const writeCaption = () => {
       doc.font('Helvetica-Bold').fontSize(9.5).fillColor(COLORS.text).text(caption, MARGIN, doc.y, { width });
@@ -331,18 +368,117 @@ export async function buildGrantPdf(
       .text(`${warnings.length} receipt file(s) could not be loaded and are marked in the receipt section.`, MARGIN, doc.y, { width });
   }
 
-  const range = doc.bufferedPageRange();
-  for (let i = range.start; i < range.start + range.count; i++) {
-    doc.switchToPage(i);
-    const savedBottom = doc.page.margins.bottom;
-    doc.page.margins.bottom = 0;
-    const y = doc.page.height - MARGIN + 6;
-    doc.font('Helvetica').fontSize(8).fillColor(COLORS.muted);
-    doc.text(`${data.grant.name}  |  Financial report`, MARGIN, y, { width: width / 2, lineBreak: false, height: 10, ellipsis: true });
-    doc.text(`Page ${i + 1} of ${range.count}`, MARGIN + width / 2, y, { width: width / 2, align: 'right', lineBreak: false, height: 10 });
-    doc.page.margins.bottom = savedBottom;
+  const pages = await finish(`${data.grant.name}  |  Financial report`);
+  return { pages, warnings };
+}
+
+export interface ConsolidatedGrant {
+  name: string;
+  provider: string;
+  reference: string | null;
+  status: string;
+  currency: string;
+  startDate: string;
+  endDate: string;
+  totals: { approved: string; received: string; spent: string; remaining: string; transferred: string };
+  expenseCount: number;
+  missingReceipts: number;
+  categories: { name: string; amount: string; count: number }[];
+}
+
+export interface ConsolidatedData {
+  organizationName: string;
+  period: { from: string | null; to: string | null };
+  grants: ConsolidatedGrant[];
+  currencyTotals: { currency: string; approved: string; received: string; spent: string; remaining: string }[];
+  generatedBy: string;
+  generatedAt: Date;
+}
+
+export async function buildConsolidatedPdf(data: ConsolidatedData, outputPath: string): Promise<PdfResult> {
+  const { doc, heading, keyValues, table, muted, title, finish } = createPdf(outputPath, {
+    title: 'All grants financial report',
+    author: data.organizationName,
+    subject: 'Consolidated grant financial report',
+  });
+  title(data.organizationName, 'All grants', 'Consolidated financial report');
+  heading('Overview');
+  keyValues([
+    [
+      'Reporting period',
+      data.period.from || data.period.to
+        ? `${data.period.from ? formatDate(data.period.from) : 'Start'} to ${data.period.to ? formatDate(data.period.to) : 'today'}`
+        : 'Full grant periods',
+    ],
+    ['Grants included', String(data.grants.length)],
+    ['Expenses included', String(data.grants.reduce((n, g) => n + g.expenseCount, 0))],
+    ['Receipts not attached', String(data.grants.reduce((n, g) => n + g.missingReceipts, 0))],
+  ]);
+  heading('Totals by currency');
+  if (data.currencyTotals.length) {
+    table(
+      [
+        { label: 'Currency', width: 75 },
+        { label: 'Approved', width: 105, align: 'right' },
+        { label: 'Received', width: 105, align: 'right' },
+        { label: 'Spent', width: 105, align: 'right' },
+        { label: 'Remaining', width: 105, align: 'right' },
+      ],
+      data.currencyTotals.map((c) => [c.currency, formatAmount(c.approved), formatAmount(c.received), formatAmount(c.spent), formatAmount(c.remaining)]),
+    );
+    muted('Grants in different currencies are never added together.');
+  } else {
+    muted('No grants match this report.');
   }
-  doc.end();
-  await finished;
-  return { pages: range.count, warnings };
+  heading('Grants');
+  if (data.grants.length) {
+    table(
+      [
+        { label: 'Grant', width: 140 },
+        { label: 'Cur.', width: 40 },
+        { label: 'Received', width: 90, align: 'right' },
+        { label: 'Spent', width: 90, align: 'right' },
+        { label: 'Remaining', width: 90, align: 'right' },
+        { label: 'No receipt', width: 45, align: 'right' },
+      ],
+      data.grants.map((g) => [g.name, g.currency, formatAmount(g.totals.received), formatAmount(g.totals.spent), formatAmount(g.totals.remaining), String(g.missingReceipts)]),
+    );
+  }
+  for (const g of data.grants) {
+    doc.addPage();
+    heading(g.name);
+    keyValues([
+      ['Funding organization', g.provider],
+      ['Grant reference', g.reference ?? 'Not set'],
+      ['Grant period', `${formatDate(g.startDate)} to ${formatDate(g.endDate)}`],
+      ['Status', g.status.charAt(0).toUpperCase() + g.status.slice(1)],
+      ['Approved', formatMoney(g.totals.approved, g.currency)],
+      ['Received', formatMoney(g.totals.received, g.currency)],
+      ['Spent', formatMoney(g.totals.spent, g.currency)],
+      ['Remaining', formatMoney(g.totals.remaining, g.currency)],
+      ['Transferred to team members', formatMoney(g.totals.transferred, g.currency)],
+      ['Expenses / without receipt', `${g.expenseCount} / ${g.missingReceipts}`],
+    ]);
+    if (g.categories.length) {
+      doc.moveDown(0.5);
+      table(
+        [
+          { label: 'Category', width: 255 },
+          { label: 'Expenses', width: 80, align: 'right' },
+          { label: `Amount (${g.currency})`, width: 160, align: 'right' },
+        ],
+        g.categories.map((c) => [c.name, String(c.count), formatAmount(c.amount)]),
+        ['Total', String(g.expenseCount), formatAmount(g.totals.spent)],
+      );
+    } else {
+      muted('No spending recorded in this period.');
+    }
+  }
+  doc.moveDown(1);
+  keyValues([
+    ['Generated on', data.generatedAt.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }) + ' UTC'],
+    ['Generated by', data.generatedBy],
+  ]);
+  const pages = await finish(`${data.organizationName}  |  All grants report`);
+  return { pages, warnings: [] };
 }

@@ -14,7 +14,7 @@ import {
 } from '@grantly/shared';
 import { withOrg, type Executor } from '../db/client';
 import { files, grantFunding, grantMembers, grants, users } from '../db/schema';
-import { assertGrantWritable, getAccessibleGrant, grantVisibleSql, requirePermission } from '../lib/access';
+import { assertGrantWritable, getAccessibleGrant, grantVisibleSql, hasPermission, requirePermission } from '../lib/access';
 import type { AuthContext } from '../lib/context';
 import { diff, logActivity } from '../lib/activity';
 import { assertActiveCurrency, resolveRate } from '../lib/currency';
@@ -32,6 +32,18 @@ import { iso } from '../lib/time';
 import { queryTransactions } from '../lib/transactions';
 import { prepareAndStore, rollbackOnError } from '../lib/uploads';
 import { loadOrg } from './org';
+import { dueReminderCount } from './recurring';
+
+async function pendingApprovalCount(tx: Executor, auth: AuthContext, grantId: string | null): Promise<number> {
+  if (!hasPermission(auth, 'expense.approve')) return 0;
+  const [row] = await tx.execute<{ count: number }>(sql`
+    select count(*)::int as count from app.expenses e
+    where e.status = 'submitted' and e.deleted_at is null and ${grantVisibleSql(auth, sql`e.grant_id`)}
+      ${grantId ? sql`and e.grant_id = ${grantId}` : sql``}
+      ${auth.role.isSystem ? sql`` : sql`and e.created_by <> ${auth.userId} and e.paid_by <> ${auth.userId}`}
+  `);
+  return row?.count ?? 0;
+}
 
 const idParam = (params: unknown) => uuidSchema.parse((params as { id: string }).id);
 
@@ -134,6 +146,8 @@ export async function buildSummary(tx: Executor, auth: AuthContext, grantId: str
     otherCurrencies: groups.slice(1),
     activeGrants: active?.count ?? 0,
     missingReceipts: await missingReceiptCount(tx, condition),
+    pendingApprovals: await pendingApprovalCount(tx, auth, grantId),
+    dueReminders: await dueReminderCount(tx, auth, grantId),
     byCategory: byCategory.map(({ currency: _c, ...rest }) => rest),
     holdings: holdings.map(({ currency: _c, ...rest }) => rest),
     recent: recent.items,
@@ -189,6 +203,7 @@ export default async function grantRoutes(app: FastifyInstance) {
           endDate: input.endDate,
           status: input.status,
           visibility: input.visibility,
+          approvalEnabled: input.approvalEnabled,
           notes: input.notes ?? null,
           createdBy: req.auth.userId,
         })
