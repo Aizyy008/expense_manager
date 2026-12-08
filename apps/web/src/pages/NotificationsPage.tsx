@@ -46,7 +46,7 @@ export function NotificationsPage() {
     if (href) navigate(href);
   };
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="w-full">
       <PageHeader
         title="Notifications"
         actions={

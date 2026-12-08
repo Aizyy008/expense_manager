@@ -22,7 +22,7 @@ export function ApprovalsPage() {
   if (!allowed) return <Card><EmptyState title="You cannot approve expenses" body="Ask the owner to give your role approval permission." /></Card>;
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="w-full">
       <PageHeader title="Approvals" subtitle="Expenses waiting for a decision. They do not count against a balance until approved." />
       <Card>
         {list.isLoading ? (

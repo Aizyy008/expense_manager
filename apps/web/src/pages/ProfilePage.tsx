@@ -45,7 +45,7 @@ export function ProfilePage() {
   };
   if (!me) return null;
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="w-full">
       <PageHeader title="Your profile" />
       <div className="flex flex-col gap-4">
         <Card className="flex items-center gap-4 p-5">

@@ -42,7 +42,7 @@ export function TransferDetailPage() {
   if (transfer.isError || !transfer.data) return <Card><ErrorState error={transfer.error} onRetry={() => transfer.refetch()} /></Card>;
   const t = transfer.data;
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="w-full">
       <PageHeader
         back={<button type="button" onClick={() => navigate(-1)} className="mb-2 inline-flex h-9 items-center gap-1 text-sm font-medium text-muted hover:text-ink"><ArrowLeft className="h-4 w-4" aria-hidden /> Back</button>}
         title={`Transfer to ${t.recipientName}`}

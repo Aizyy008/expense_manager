@@ -95,7 +95,7 @@ export function GrantFormPage() {
   const options = (currencies.data ?? []).filter((c) => c.isActive || c.code === v.currency || c.code === v.spendingCurrency);
 
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="w-full">
       <PageHeader
         back={
           <button type="button" onClick={() => navigate(-1)} className="mb-2 inline-flex h-9 items-center gap-1 text-sm font-medium text-muted hover:text-ink">

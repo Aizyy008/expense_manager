@@ -294,7 +294,7 @@ export function ExpenseNewPage() {
   const otherCurrencies = (currencies.data ?? []).filter((c) => c.isActive);
 
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="w-full">
       <PageHeader title="Add expense" subtitle="Record what was spent and attach the receipt in one step." />
       {reminder && (
         <div className="mb-4">
@@ -309,18 +309,19 @@ export function ExpenseNewPage() {
             Amount
           </label>
           <div className="mt-1 flex items-center gap-2">
-            <select
+            <Select
+              unstyled
               aria-label="Currency"
               value={currency}
               onChange={(e) => setCurrency(e.target.value)}
-              className="h-14 shrink-0 rounded-control border border-line bg-page px-3 text-base font-semibold focus:border-accent focus:outline-none"
+              className="h-14 w-auto shrink-0 rounded-control border border-line bg-page px-3 text-base font-semibold focus:border-accent focus:outline-none"
             >
               {otherCurrencies.map((c) => (
                 <option key={c.code} value={c.code}>
                   {c.code}
                 </option>
               ))}
-            </select>
+            </Select>
             <input
               id="amount"
               ref={amountRef}
@@ -389,12 +390,13 @@ export function ExpenseNewPage() {
                   {c.name}
                 </button>
               ))}
-              <select
+              <Select
+                unstyled
                 aria-label="More categories"
                 value={chipIds.has(categoryId) ? '' : categoryId}
                 onChange={(e) => e.target.value && setCategoryId(e.target.value)}
                 className={cn(
-                  'h-10 max-w-44 rounded-full border px-4 text-sm font-medium focus:outline-none',
+                  'h-10 max-w-44 rounded-full border px-4 text-sm font-medium focus:ring-2 focus:ring-accent/30 focus:outline-none',
                   categoryId && !chipIds.has(categoryId) ? 'border-accent bg-accent text-on-accent' : 'border-line bg-card text-ink',
                 )}
               >
@@ -406,7 +408,7 @@ export function ExpenseNewPage() {
                       {c.name}
                     </option>
                   ))}
-              </select>
+              </Select>
             </div>
             {errors.categoryId && (
               <p className="mt-1.5 text-sm text-danger" role="alert">

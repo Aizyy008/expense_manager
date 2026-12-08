@@ -168,7 +168,7 @@ export function AppLayout() {
 
       <div className="lg:pl-64">
         <header className="sticky top-0 z-30 border-b border-line bg-page/95 backdrop-blur">
-          <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-6">
+          <div className="flex h-16 items-center gap-3 px-4 sm:px-6 lg:px-8">
             <div className="lg:hidden">
               <Logo withText={false} />
             </div>
@@ -185,7 +185,7 @@ export function AppLayout() {
             </div>
           </div>
         </header>
-        <main id="main" className="mx-auto min-w-0 max-w-6xl px-4 pt-4 pb-28 sm:px-6 sm:pt-6 lg:pb-12">
+        <main id="main" className="w-full min-w-0 px-4 pt-4 pb-28 sm:px-6 sm:pt-6 lg:px-8 lg:pb-12">
           <UsageBanner />
           <Outlet />
         </main>

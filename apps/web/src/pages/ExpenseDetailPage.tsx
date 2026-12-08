@@ -96,7 +96,7 @@ export function ExpenseDetailPage() {
   const lastDecision = e.approvals[0];
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="w-full">
       <PageHeader
         back={
           <button type="button" onClick={() => navigate(-1)} className="mb-2 inline-flex h-9 items-center gap-1 text-sm font-medium text-muted hover:text-ink">
