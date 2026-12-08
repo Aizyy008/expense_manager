@@ -15,7 +15,7 @@ TeraOpenScience reporting is due in January and March 2027, so Milestone 1 deliv
 | Auth | Supabase Auth (email + password, invite links). API verifies ES256 access tokens locally through JWKS |
 | Files | Supabase Storage private bucket `receipts`, signed links valid 5 minutes |
 | Tests | Vitest. Financial rules run against a real PostgreSQL in Docker |
-| Ops | GitHub Actions: CI, weekly encrypted `pg_dump` backup to a private repository, keep alive ping |
+| Ops | GitHub Actions: CI and keep alive ping |
 
 ## Security baseline (applies to every milestone)
 
@@ -43,7 +43,7 @@ TeraOpenScience reporting is due in January and March 2027, so Milestone 1 deliv
 13. Settings: storage and database usage with 70 and 90 percent warnings, upload block when the free limit is reached.
 14. PWA manifest and service worker, responsive layout (bottom bar on mobile, sidebar on desktop).
 15. Automated tests for every business rule in TRD section 18 that M1 covers.
-16. Ops: weekly encrypted backup workflow, keep alive workflow, Render blueprint, Vercel config.
+16. Ops: CI workflow, keep alive workflow, Render blueprint, Vercel config.
 
 ## Milestone 2: Financial management and reporting completion
 

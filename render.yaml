@@ -5,8 +5,8 @@ services:
     plan: free
     region: singapore
     rootDir: .
-    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @grantly/api build
-    startCommand: pnpm --filter @grantly/api start
+    buildCommand: npm run build
+    startCommand: npm start
     healthCheckPath: /health
     autoDeploy: true
     envVars:

@@ -2,13 +2,16 @@
   "name": "grantly",
   "private": true,
   "packageManager": "pnpm@10.12.1",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
+    "build": "npx --yes pnpm@10.12.1 install --frozen-lockfile --prod=false && npx --yes pnpm@10.12.1 --filter @grantly/api build",
+    "start": "node apps/api/dist/scripts/migrate.js && node apps/api/dist/src/server.js",
+    "build:all": "pnpm -r build",
     "dev:api": "pnpm --filter @grantly/api dev",
     "dev:web": "pnpm --filter @grantly/web dev",
-    "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test",
-    "lint": "pnpm -r lint"
+    "test": "pnpm -r test"
   }
 }

@@ -79,14 +79,4 @@ API tests start a disposable Postgres container, or use `TEST_DATABASE_URL` when
 | Workflow | Purpose | Configuration |
 |---|---|---|
 | `ci.yml` | Typecheck, tests, builds | none |
-| `backup.yml` | Weekly encrypted database dump pushed to a private repository; keeps the last 12 | secrets `DATABASE_URL`, `BACKUP_PASSPHRASE`, `BACKUP_DEPLOY_KEY`; variable `BACKUP_REPO` |
 | `keepalive.yml` | Keeps the free API instance and database awake during working hours | variable `API_URL` |
-| `receipts-backup.yml` | Monthly copy of all receipt files to a second private repository | secrets `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `BACKUP_PASSPHRASE`, `BACKUP_DEPLOY_KEY`; variable `BACKUP_REPO` |
-
-To restore a database backup:
-
-```bash
-openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass pass:'<passphrase>' -in backup-<stamp>.tar.gz.enc | tar -xzf -
-pg_restore --no-owner -d "$DATABASE_URL" app.pgc
-pg_restore --data-only -d "$DATABASE_URL" auth.pgc
-```
