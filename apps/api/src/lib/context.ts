@@ -1,0 +1,36 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Permission } from '@grantly/shared';
+import type { Database } from '../db/client';
+import type { Env } from '../env';
+import type { FileStorage } from './storage';
+
+export interface TokenClaims {
+  sub: string;
+  email?: string;
+}
+
+export interface Deps {
+  env: Env;
+  db: Database;
+  storage: FileStorage;
+  supabase: SupabaseClient | null;
+  verifyToken: (token: string) => Promise<TokenClaims>;
+}
+
+export interface AuthContext {
+  userId: string;
+  organizationId: string;
+  name: string;
+  email: string;
+  role: { id: string; name: string; isSystem: boolean };
+  permissions: Permission[];
+}
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    deps: Deps;
+  }
+  interface FastifyRequest {
+    auth: AuthContext;
+  }
+}

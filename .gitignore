@@ -1,0 +1,15 @@
+node_modules
+dist
+coverage
+.env
+.env.*
+!.env.example
+credentials.txt
+LOCAL_ADMIN_CREDENTIALS.txt
+*.pdf
+!apps/api/test/fixtures/*.pdf
+*.log
+.DS_Store
+.vercel
+dev-dist
+*.tsbuildinfo
