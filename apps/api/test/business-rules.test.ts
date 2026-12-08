@@ -424,6 +424,31 @@ describe('security and permissions', () => {
     expect(log!.n).toBeGreaterThanOrEqual(1);
   });
 
+  it('shows pending invitations and only allows role changes after the person accepts', async () => {
+    const invitedId = await ctx.addUser('Pending Person', 'Viewer');
+    await ctx.sql`update app.users set invited_at = now(), accepted_at = null where id = ${invitedId}`;
+    const team = await ctx.app.inject({ method: 'GET', url: '/team', headers: as(ctx.ownerId) });
+    const pending = team.json().find((m: { id: string }) => m.id === invitedId);
+    expect(pending.invitationPending).toBe(true);
+    const blocked = await ctx.app.inject({ method: 'PATCH', url: `/team/${invitedId}`, headers: as(ctx.ownerId), payload: { roleId: ctx.roles['Manager'] } });
+    expect(blocked.statusCode).toBe(409);
+    expect(blocked.json().error.message).toContain('has not accepted the invitation yet');
+    const switchedOff = await ctx.app.inject({ method: 'PATCH', url: `/team/${invitedId}`, headers: as(ctx.ownerId), payload: { isActive: false } });
+    expect(switchedOff.statusCode).toBe(200);
+    await ctx.app.inject({ method: 'PATCH', url: `/team/${invitedId}`, headers: as(ctx.ownerId), payload: { isActive: true } });
+    const accepted = await ctx.app.inject({ method: 'POST', url: '/me/accept-invitation', headers: as(invitedId) });
+    expect(accepted.statusCode).toBe(200);
+    expect(accepted.json().acceptedAt).toBeTruthy();
+    const again = await ctx.app.inject({ method: 'POST', url: '/me/accept-invitation', headers: as(invitedId) });
+    expect(again.json().acceptedAt).toBe(accepted.json().acceptedAt);
+    const changed = await ctx.app.inject({ method: 'PATCH', url: `/team/${invitedId}`, headers: as(ctx.ownerId), payload: { roleId: ctx.roles['Manager'] } });
+    expect(changed.statusCode).toBe(200);
+    expect(changed.json().role.name).toBe('Manager');
+    expect(changed.json().invitationPending).toBe(false);
+    const [log] = await ctx.sql<{ n: number }[]>`select count(*)::int as n from app.activity_logs where action = 'member.accepted' and entity_id = ${invitedId}`;
+    expect(log!.n).toBe(1);
+  });
+
   it('serves market rates for active currencies only', async () => {
     const res = await ctx.app.inject({ method: 'GET', url: '/rates/live?base=usd', headers: as(ctx.ownerId) });
     expect(res.statusCode).toBe(200);

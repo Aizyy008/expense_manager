@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, UserPlus } from 'lucide-react';
+import { KeyRound, Send, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { inviteSchema, type Member } from '@grantly/shared';
@@ -122,17 +122,27 @@ export function TeamPage() {
                   <div className="flex min-w-0 flex-1 items-center gap-3">
                     <Avatar name={m.name} className={m.isActive ? '' : 'opacity-50'} />
                     <div className="min-w-0">
-                      <p className="flex items-center gap-2 font-medium">
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
                         <span className="truncate">{m.name}</span>
                         {m.id === me?.id && <Badge>You</Badge>}
                         {!m.isActive && <Badge tone="danger">Switched off</Badge>}
+                        {m.isActive && m.invitationPending && <Badge tone="warn">Invitation pending</Badge>}
+                        {m.isActive && !m.invitationPending && m.invitedAt && <Badge tone="success">Joined</Badge>}
                       </p>
                       <p className="truncate text-sm text-muted">{m.email}</p>
-                      <p className="text-xs text-subtle">{m.lastSignInAt ? `Last seen ${relativeTime(m.lastSignInAt)}` : 'Has not signed in yet'}</p>
+                      <p className="text-xs text-subtle">
+                        {m.invitationPending
+                          ? `Invited ${relativeTime(m.invitedAt!)} · has not accepted yet`
+                          : m.lastSignInAt
+                            ? `Last seen ${relativeTime(m.lastSignInAt)}`
+                            : m.acceptedAt
+                              ? `Joined ${relativeTime(m.acceptedAt)}`
+                              : 'Has not signed in yet'}
+                      </p>
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                    {editable ? (
+                    {editable && !m.invitationPending ? (
                       <Select
                         aria-label={`Role for ${m.name}`}
                         value={m.role.id}
@@ -142,16 +152,24 @@ export function TeamPage() {
                         {(roles.data ?? []).filter((r) => !r.isSystem).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
                       </Select>
                     ) : (
-                      <Badge tone={m.role.isSystem ? 'accent' : 'neutral'}>{m.role.name}</Badge>
+                      <span title={editable && m.invitationPending ? 'You can change the role after they accept the invitation' : undefined}>
+                        <Badge tone={m.role.isSystem ? 'accent' : 'neutral'}>{m.role.name}</Badge>
+                      </span>
                     )}
                     {editable && m.isActive && (
-                      <Button variant="outline" size="sm" icon={<KeyRound className="h-4 w-4" aria-hidden />} onClick={() => accessLink.mutate(m)} loading={accessLink.isPending && accessLink.variables?.id === m.id}>
-                        Password link
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        icon={m.invitationPending ? <Send className="h-4 w-4" aria-hidden /> : <KeyRound className="h-4 w-4" aria-hidden />}
+                        onClick={() => accessLink.mutate(m)}
+                        loading={accessLink.isPending && accessLink.variables?.id === m.id}
+                      >
+                        {m.invitationPending ? 'Resend invite' : 'Password link'}
                       </Button>
                     )}
                     {editable && (
                       <Button variant="outline" size="sm" className={m.isActive ? 'text-danger' : ''} onClick={() => setToggle(m)}>
-                        {m.isActive ? 'Switch off' : 'Switch on'}
+                        {m.isActive ? (m.invitationPending ? 'Cancel invite' : 'Switch off') : 'Switch on'}
                       </Button>
                     )}
                   </div>
@@ -163,8 +181,13 @@ export function TeamPage() {
       </Card>
       {inviting && <InviteModal onClose={() => setInviting(false)} />}
       {link && (
-        <Modal open onClose={() => setLink(null)} title={`Password link for ${link.member.name}`} footer={<Button onClick={() => setLink(null)}>Done</Button>}>
-          <ShareLink link={link.link} email={link.member.email} name={link.member.name} kind="reset" emailed={link.emailed} />
+        <Modal
+          open
+          onClose={() => setLink(null)}
+          title={link.member.invitationPending ? (link.emailed?.status === 'sent' ? `Invitation resent to ${link.member.name}` : `Invitation link for ${link.member.name}`) : `Password link for ${link.member.name}`}
+          footer={<Button onClick={() => setLink(null)}>Done</Button>}
+        >
+          <ShareLink link={link.link} email={link.member.email} name={link.member.name} kind={link.member.invitationPending ? 'invite' : 'reset'} emailed={link.emailed} />
         </Modal>
       )}
       <ConfirmDialog
@@ -173,9 +196,15 @@ export function TeamPage() {
         onConfirm={() => toggle && update.mutate({ id: toggle.id, body: { isActive: !toggle.isActive } })}
         loading={update.isPending}
         tone={toggle?.isActive ? 'danger' : 'primary'}
-        title={toggle?.isActive ? `Switch off ${toggle?.name}?` : `Switch on ${toggle?.name}?`}
-        body={toggle?.isActive ? 'They will be signed out and cannot reach any records. Their past entries stay unchanged.' : 'They will be able to sign in again with their existing password.'}
-        confirmLabel={toggle?.isActive ? 'Switch off' : 'Switch on'}
+        title={toggle?.isActive ? (toggle.invitationPending ? `Cancel the invitation for ${toggle.name}?` : `Switch off ${toggle?.name}?`) : `Switch on ${toggle?.name}?`}
+        body={
+          toggle?.isActive
+            ? toggle.invitationPending
+              ? 'Their invitation link stops working. You can switch them on later and resend the invite.'
+              : 'They will be signed out and cannot reach any records. Their past entries stay unchanged.'
+            : 'They will be able to sign in again with their existing password.'
+        }
+        confirmLabel={toggle?.isActive ? (toggle.invitationPending ? 'Cancel invite' : 'Switch off') : 'Switch on'}
       />
     </>
   );

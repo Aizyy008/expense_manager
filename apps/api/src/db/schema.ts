@@ -58,6 +58,7 @@ export const users = app.table('users', {
   roleId: uuid('role_id').notNull(),
   isActive: boolean('is_active').notNull().default(true),
   invitedAt: ts('invited_at'),
+  acceptedAt: ts('accepted_at'),
   createdBy: uuid('created_by'),
   ...base,
 });

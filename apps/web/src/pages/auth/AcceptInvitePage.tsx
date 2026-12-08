@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { z } from 'zod';
 import { Alert, Button, Field, Input, LoadingBlock } from '@/components/ui';
+import { api } from '@/lib/api';
 import { supabase } from '@/lib/supabase';
 import { AuthShell } from './AuthShell';
 
@@ -57,6 +58,7 @@ export function AcceptInvitePage() {
       setError(err.message);
       return;
     }
+    await api.post('/me/accept-invitation').catch(() => undefined);
     navigate('/', { replace: true });
   });
 

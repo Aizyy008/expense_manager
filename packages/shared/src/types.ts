@@ -58,6 +58,8 @@ export interface Member {
   role: RoleRef;
   isActive: boolean;
   invitedAt: string | null;
+  acceptedAt: string | null;
+  invitationPending: boolean;
   lastSignInAt: string | null;
 }
 

@@ -16,11 +16,12 @@ async function listMembers(app: FastifyInstance, tx: Executor): Promise<Member[]
     email: string;
     isActive: boolean;
     invitedAt: string | null;
+    acceptedAt: string | null;
     roleId: string;
     roleName: string;
     isSystem: boolean;
   }>(sql`
-    select u.id, u.name, u.email, u.is_active as "isActive", u.invited_at::text as "invitedAt",
+    select u.id, u.name, u.email, u.is_active as "isActive", u.invited_at::text as "invitedAt", u.accepted_at::text as "acceptedAt",
            r.id as "roleId", r.name as "roleName", r.is_system as "isSystem"
     from app.users u join app.roles r on r.id = u.role_id
     order by u.is_active desc, r.is_system desc, u.name asc
@@ -44,6 +45,8 @@ async function listMembers(app: FastifyInstance, tx: Executor): Promise<Member[]
     email: r.email,
     isActive: r.isActive,
     invitedAt: isoOrNull(r.invitedAt),
+    acceptedAt: isoOrNull(r.acceptedAt),
+    invitationPending: r.invitedAt !== null && r.acceptedAt === null,
     lastSignInAt: isoOrNull(signIns.get(r.id)),
     role: { id: r.roleId, name: r.roleName, isSystem: r.isSystem },
   }));
@@ -139,38 +142,55 @@ export default async function teamRoutes(app: FastifyInstance) {
     const id = uuidSchema.parse((req.params as { id: string }).id);
     const member = await withOrg(db, req.auth.organizationId, async (tx) => {
       const [row] = await tx
-        .select({ id: users.id, email: users.email, name: users.name, isActive: users.isActive, isSystem: roles.isSystem })
+        .select({
+          id: users.id,
+          email: users.email,
+          name: users.name,
+          isActive: users.isActive,
+          isSystem: roles.isSystem,
+          roleName: roles.name,
+          invitedAt: users.invitedAt,
+          acceptedAt: users.acceptedAt,
+        })
         .from(users)
         .innerJoin(roles, eq(roles.id, users.roleId))
         .where(eq(users.id, id));
       if (!row) throw notFound('Member');
       if (row.isSystem && !req.auth.role.isSystem) throw forbidden();
       if (!row.isActive) throw badRequest('Switch this member on before sending a link');
+      const pending = Boolean(row.invitedAt && !row.acceptedAt);
       await logActivity(tx, req.auth, {
         action: 'member.access_link',
         entityType: 'user',
         entityId: id,
-        summary: `${req.auth.name} created a password link for ${row.name}`,
+        summary: pending ? `${req.auth.name} resent the invitation to ${row.name}` : `${req.auth.name} created a password link for ${row.name}`,
       });
-      return row;
+      return { ...row, pending };
     });
     const { link } = await generateLink(app, 'recovery', member.email);
     const orgName = await organizationName(app, req.auth.organizationId);
-    const { html, text } = renderEmail({
-      heading: 'Set your Grantly password',
-      intro: `${req.auth.name} sent you a link to set a new password for ${orgName} on Grantly.`,
-      action: { label: 'Set password', url: link },
-      footer: 'This link works once and expires soon. If you did not ask for it you can ignore this email.',
-    });
+    const { html, text } = member.pending
+      ? renderEmail({
+          heading: `Reminder: you are invited to ${orgName}`,
+          intro: `${req.auth.name} invited you to join ${orgName} on Grantly as ${member.roleName}. Use the button below to set your password and sign in.`,
+          action: { label: 'Accept invitation', url: link },
+          footer: 'This link works once and expires soon. If you were not expecting this email you can ignore it.',
+        })
+      : renderEmail({
+          heading: 'Set your Grantly password',
+          intro: `${req.auth.name} sent you a link to set a new password for ${orgName} on Grantly.`,
+          action: { label: 'Set password', url: link },
+          footer: 'This link works once and expires soon. If you did not ask for it you can ignore this email.',
+        });
     const email = await app.mailer.send({
       to: member.email,
-      subject: 'Set your Grantly password',
+      subject: member.pending ? `Reminder: ${req.auth.name} invited you to ${orgName} on Grantly` : 'Set your Grantly password',
       html,
       text,
       kind: 'access_link',
       organizationId: req.auth.organizationId,
     });
-    return { link, email };
+    return { link, email, pending: member.pending };
   });
 
   app.patch('/team/:id', async (req) => {
@@ -179,12 +199,23 @@ export default async function teamRoutes(app: FastifyInstance) {
     const input = memberUpdateSchema.parse(req.body);
     const result = await withOrg(db, req.auth.organizationId, async (tx) => {
       const [current] = await tx
-        .select({ id: users.id, name: users.name, roleId: users.roleId, isActive: users.isActive, isSystem: roles.isSystem })
+        .select({
+          id: users.id,
+          name: users.name,
+          roleId: users.roleId,
+          isActive: users.isActive,
+          isSystem: roles.isSystem,
+          invitedAt: users.invitedAt,
+          acceptedAt: users.acceptedAt,
+        })
         .from(users)
         .innerJoin(roles, eq(roles.id, users.roleId))
         .where(eq(users.id, id));
       if (!current) throw notFound('Member');
       if (current.isSystem) throw forbidden('The owner account cannot be changed here');
+      if (input.roleId !== undefined && input.roleId !== current.roleId && current.invitedAt && !current.acceptedAt) {
+        throw conflict(`${current.name} has not accepted the invitation yet. You can change the role after they accept.`);
+      }
       if (id === req.auth.userId && (input.roleId !== undefined || input.isActive !== undefined)) {
         throw forbidden('You cannot change your own role or switch yourself off');
       }
@@ -193,7 +224,8 @@ export default async function teamRoutes(app: FastifyInstance) {
         if (!r) throw badRequest('Please choose a role');
         if (r.isSystem) throw forbidden('The owner role cannot be assigned');
       }
-      const changes = diff(current as unknown as Record<string, unknown>, input);
+      const { invitedAt: _invitedAt, acceptedAt: _acceptedAt, ...comparable } = current;
+      const changes = diff(comparable as unknown as Record<string, unknown>, input);
       if (!changes) return { current, changed: false };
       await tx.update(users).set(input).where(eq(users.id, id));
       const action =

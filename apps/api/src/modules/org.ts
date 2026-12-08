@@ -44,6 +44,25 @@ export default async function orgRoutes(app: FastifyInstance) {
     };
   });
 
+  app.post('/me/accept-invitation', async (req) =>
+    withOrg(db, req.auth.organizationId, async (tx) => {
+      const [row] = await tx.execute<{ accepted_at: string; invited_at: string | null; newly: boolean }>(sql`
+        update app.users set accepted_at = coalesce(accepted_at, now())
+        where id = ${req.auth.userId}
+        returning accepted_at::text, invited_at::text, (accepted_at = now()) as newly
+      `);
+      if (row?.invited_at && row.newly) {
+        await logActivity(tx, req.auth, {
+          action: 'member.accepted',
+          entityType: 'user',
+          entityId: req.auth.userId,
+          summary: `${req.auth.name} accepted the invitation and joined`,
+        });
+      }
+      return { acceptedAt: row?.accepted_at ?? null };
+    }),
+  );
+
   app.put('/me/email-preferences', async (req) => {
     const input = emailPreferenceSchema.parse(req.body);
     await withOrg(db, req.auth.organizationId, (tx) =>
